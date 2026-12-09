@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Điều khiển chuột bằng khuôn mặt</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #151c26;
+      --border: #2c3a4f;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #38bdf8;
+      --on: #16a34a;
+      --on-hover: #15803d;
+      --off: #dc2626;
+      --off-hover: #b91c1c;
+      --btn: #1e293b;
+      --btn-border: #475569;
+      --warn: #facc15;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      max-width: 1320px;
+      margin: 0 auto 16px auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 10px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .grid {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .video-wrap img {
+      width: 100%;
+      display: block;
+      background: #000;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .pill {
+      background: #0f172a;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 16px;
+      color: var(--muted);
+    }
+    .pill b {
+      display: block;
+      margin-top: 2px;
+      font-size: 22px;
+      color: var(--text);
+    }
+    .meter-row {
+      display: block;
+      margin-top: 12px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .meter-head {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .meter-head b { color: var(--accent); font-variant-numeric: tabular-nums; }
+    meter {
+      width: 100%;
+      height: 18px;
+      border-radius: 6px;
+    }
+    #err {
+      margin-top: 12px;
+      font-size: 17px;
+      font-weight: 700;
+      color: #fca5a5;
+      min-height: 22px;
+    }
+    button, select, input[type=text] {
+      width: 100%;
+      font-size: 18px;
+      font-weight: 600;
+      padding: 14px 16px;
+      margin: 6px 0;
+      border-radius: 10px;
+      border: 2px solid var(--btn-border);
+      background: var(--btn);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.12); }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    button.big {
+      font-size: 24px;
+      padding: 20px 18px;
+      font-weight: 800;
+      border: none;
+      margin-top: 0;
+    }
+    .on { background: var(--on); color: #fff; }
+    .on:hover { background: var(--on-hover); }
+    .off { background: var(--off); color: #fff; }
+    .off:hover { background: var(--off-hover); }
+    #cb {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+      font-size: 20px;
+      padding: 16px;
+    }
+    #cal {
+      min-height: 28px;
+      margin: 8px 0 12px 0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--warn);
+    }
+    .sliders {
+      border-top: 2px solid var(--border);
+      border-bottom: 2px solid var(--border);
+      padding: 10px 0 14px 0;
+      margin: 10px 0 14px 0;
+    }
+    .slider-row {
+      display: block;
+      margin-top: 12px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .slider-head b { color: var(--accent); font-variant-numeric: tabular-nums; }
+    input[type=range] {
+      width: 100%;
+      height: 10px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .profile-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .profile-row button { width: auto; min-width: 140px; }
+    input[type=text] { cursor: text; background: #0f172a; }
+    select { background: #0f172a; }
+    .section-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 4px 0 6px 0;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
+  </header>
+  <div class="grid">
+    <div class="card video-wrap">
+      <img src="/video_feed" alt="camera">
+      <div class="metrics">
+        <div class="pill">FPS<b id="fps">0</b></div>
+        <div class="pill">Suy luận (ms)<b id="inf">0</b></div>
+        <div class="pill">Cử chỉ<b id="ges">-</b></div>
+      </div>
+      <label class="meter-row">
+        <span class="meter-head"><span>EAR trái</span><b id="el">0</b></span>
+        <meter id="mel" min="0" max="0.5"></meter>
+      </label>
+      <label class="meter-row">
+        <span class="meter-head"><span>EAR phải</span><b id="er">0</b></span>
+        <meter id="mer" min="0" max="0.5"></meter>
+      </label>
+      <label class="meter-row">
+        <span class="meter-head"><span>MAR</span><b id="mr">0</b></span>
+        <meter id="mmr" min="0" max="1"></meter>
+      </label>
+      <div id="err"></div>
+    </div>
+
+    <div class="card">
+      <button id="tg" class="big off">Điều khiển: TẮT (bấm để bật)</button>
+      <button id="cb">Hiệu chỉnh nhanh 10 giây</button>
+      <div id="cal"></div>
+
+      <div class="sliders">
+        <label class="slider-row">
+          <span class="slider-head"><span>Độ nhạy</span><b id="v_s"></b></span>
+          <input type="range" id="s" min="0.5" max="3" step="0.05">
+        </label>
+        <label class="slider-row">
+          <span class="slider-head"><span>Độ làm mượt</span><b id="v_m"></b></span>
+          <input type="range" id="m" min="0" max="1" step="0.01">
+        </label>
+        <label class="slider-row">
+          <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e"></b></span>
+          <input type="range" id="e" min="0.10" max="0.35" step="0.01">
+        </label>
+        <label class="slider-row">
+          <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a"></b></span>
+          <input type="range" id="a" min="0.30" max="0.90" step="0.01">
+        </label>
+      </div>
+
+      <div class="section-title">Hồ sơ người dùng</div>
+      <div class="profile-row">
+        <select id="pl"></select>
+        <button id="ld">Nạp hồ sơ</button>
+      </div>
+      <div class="profile-row">
+        <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
+        <button id="sv">Lưu CSDL</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const post = (u, b) => fetch(u, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(b || {})
+    }).then(r => r.json());
+    const sl = {
+      s: ['sensitivity', 'sensitivity'],
+      m: ['smoothing', 'smoothing_factor'],
+      e: ['ear_th', 'ear_threshold'],
+      a: ['mar_th', 'mar_threshold']
+    };
+    let active = false;
+    for (const k in sl) {
+      $(k).oninput = () => {
+        $('v_' + k).textContent = $(k).value;
+        post('/api/config', { [sl[k][0]]: +$(k).value });
+      };
+    }
+    $('tg').onclick = () => post('/api/toggle', { active: !active });
+    $('cb').onclick = () => post('/api/calibrate');
+    $('sv').onclick = () => post('/api/profiles', { name: $('pn').value }).then(loadProfiles);
+    $('ld').onclick = () => {
+      const o = $('pl').selectedOptions[0];
+      if (o) post('/api/config', JSON.parse(o.dataset.p));
+    };
+    function loadProfiles() {
+      fetch('/api/profiles').then(r => r.json()).then(l => {
+        $('pl').innerHTML = '';
+        l.forEach(p => {
+          const o = document.createElement('option');
+          o.textContent = p.profile_name;
+          o.dataset.p = JSON.stringify(p);
+          $('pl').appendChild(o);
+        });
+      });
+    }
+    function tick() {
+      fetch('/api/status').then(r => r.json()).then(s => {
+        active = s.active;
+        $('tg').className = 'big ' + (active ? 'on' : 'off');
+        $('tg').textContent = 'Điều khiển: ' + (active ? 'BẬT (bấm để tạm dừng)' : 'TẮT (bấm để bật)');
+        $('fps').textContent = s.fps.toFixed(1);
+        $('inf').textContent = s.infer_ms.toFixed(1);
+        $('ges').textContent = s.gesture;
+        $('el').textContent = s.ear_l.toFixed(3);
+        $('mel').value = s.ear_l;
+        $('er').textContent = s.ear_r.toFixed(3);
+        $('mer').value = s.ear_r;
+        $('mr').textContent = s.mar.toFixed(3);
+        $('mmr').value = s.mar;
+        $('err').textContent = s.error || (s.cam_ok ? '' : 'Chưa mở được camera');
+        for (const k in sl) {
+          if (document.activeElement !== $(k)) {
+            $(k).value = s.params[sl[k][1]];
+            $('v_' + k).textContent = (+s.params[sl[k][1]]).toFixed(2);
+          }
+        }
+        const c = s.calib;
+        $('cal').textContent = c.running
+          ? ('Bước ' + c.step + '/3: ' + c.text + ' (' + c.left.toFixed(1) + ' s)')
+          : c.msg;
+      });
+    }
+    setInterval(tick, 200);
+    loadProfiles();
+  </script>
+</body>
+</html>

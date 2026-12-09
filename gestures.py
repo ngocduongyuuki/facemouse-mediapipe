@@ -1,0 +1,124 @@
+"""Máy trạng thái hữu hạn nhận diện cử chỉ (mục 3.3.3, Bảng 3.1). Thuần logic, không phụ thuộc camera.
+
+Sự kiện trả về: 'left_click', 'right_click', 'double_click', 'pause', 'scroll:+N' (lên) / 'scroll:-N' (xuống).
+
+Cách đo nháy đúp (xem README): lần nháy trái thứ hai phải BẮT ĐẦU trong vòng DOUBLE_GAP_S kể từ lúc lần thứ nhất kết thúc.
+Click trái đơn được thực hiện khi hết thời gian chờ này (độ trễ cảm nhận của click trái = thời gian giữ + DOUBLE_GAP_S),
+trừ khi tắt nháy đúp (config.DOUBLE_CLICK_ENABLED = False).
+"""
+import config
+
+
+class GestureEngine:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.wink = {"L": None, "R": None}
+        self.bad = {"L": False, "R": False}
+        self.both_start = None
+        self.pause_sent = False
+        self.pending_t = None
+        self.second_started = False
+        self.mouth_start = None
+        self.last_scroll = -1e9
+        self.last_event_free = -1e9  # thời điểm gần nhất mắt/miệng trở lại trạng thái bình thường
+
+    def _abort(self, side, events):
+        self.wink[side] = None
+        self.bad[side] = False
+        if side == "L" and self.pending_t is not None and self.second_started:
+            events.append("left_click")
+            self.pending_t = None
+            self.second_started = False
+
+    def update(self, t, ear_l, ear_r, mar, pitch_n, p):
+        """p cần: ear_threshold, mar_threshold, dwell_time. Trả về (events, status, freeze)."""
+        tau, tau_m = p["ear_threshold"], p["mar_threshold"]
+        dwell = p["dwell_time"]
+        events = []
+        status = "idle"
+        closed = {"L": ear_l < tau, "R": ear_r < tau}
+        other_ear = {"L": ear_r, "R": ear_l}
+
+        if self.pending_t is not None and not self.second_started and t - self.pending_t > config.DOUBLE_GAP_S:
+            events.append("left_click")
+            self.pending_t = None
+
+        if closed["L"] and closed["R"]:
+            for s in ("L", "R"):
+                if self.wink[s] is not None:
+                    self._abort(s, events)
+            if self.both_start is None:
+                self.both_start = t
+            if t - self.both_start >= config.PAUSE_HOLD_S and not self.pause_sent:
+                events.append("pause")
+                self.pause_sent = True
+            status = "both_closed"
+        else:
+            if self.both_start is not None:
+                self.both_start = None
+                self.pause_sent = False
+                self.last_event_free = t
+            for s in ("L", "R"):
+                is_wink = closed[s] and other_ear[s] > tau + config.WINK_OTHER_MARGIN
+                if is_wink:
+                    if self.wink[s] is None:
+                        self.wink[s] = t
+                        self.bad[s] = False
+                        if s == "L" and self.pending_t is not None and t - self.pending_t <= config.DOUBLE_GAP_S:
+                            self.second_started = True
+                    if t - self.wink[s] > config.WINK_MAX_S:
+                        self.bad[s] = True
+                    status = "wink_left" if s == "L" else "wink_right"
+                elif self.wink[s] is not None:
+                    if closed[s]:  # mắt còn nhắm nhưng mắt kia cũng khép dần: mơ hồ, hủy
+                        self._abort(s, events)
+                    else:
+                        dur = t - self.wink[s]
+                        valid = (not self.bad[s]) and dwell <= dur <= config.WINK_MAX_S
+                        self.wink[s] = None
+                        self.bad[s] = False
+                        self.last_event_free = t
+                        if s == "R":
+                            if valid:
+                                events.append("right_click")
+                        else:
+                            self._left_release(valid, t, events)
+
+        if mar > tau_m and not (closed["L"] and closed["R"]):
+            if self.mouth_start is None:
+                self.mouth_start = t
+            if t - self.mouth_start >= config.SCROLL_HOLD_S:
+                status = "scroll"
+                if t - self.last_scroll >= config.SCROLL_INTERVAL_S:
+                    if pitch_n < -config.SCROLL_DEADZONE:
+                        events.append("scroll:+%d" % config.SCROLL_STEP)
+                        self.last_scroll = t
+                    elif pitch_n > config.SCROLL_DEADZONE:
+                        events.append("scroll:-%d" % config.SCROLL_STEP)
+                        self.last_scroll = t
+        else:
+            if self.mouth_start is not None:
+                self.last_event_free = t
+            self.mouth_start = None
+
+        freeze = (closed["L"] or closed["R"] or mar > tau_m
+                  or (t - self.last_event_free) < config.FREEZE_AFTER_REOPEN_S)
+        return events, status, freeze
+
+    def _left_release(self, valid, t, events):
+        if not config.DOUBLE_CLICK_ENABLED:
+            if valid:
+                events.append("left_click")
+            return
+        if self.pending_t is not None and self.second_started:
+            if valid:
+                events.append("double_click")
+            else:
+                events.append("left_click")  # lần thứ hai không hợp lệ: vẫn giữ click của lần thứ nhất
+            self.pending_t = None
+            self.second_started = False
+        elif valid:
+            self.pending_t = t
+            self.second_started = False

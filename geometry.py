@@ -1,0 +1,106 @@
+"""Hình học khuôn mặt: EAR, MAR, tư thế đầu (PnP), hướng nhìn, ánh xạ ra màn hình.
+
+Quy ước đầu ra (đã kiểm bằng ảnh tổng hợp trong tests/test_logic.py):
+  yaw   > 0: mũi dịch sang PHẢI trên ảnh đã lật gương (con trỏ đi sang phải)
+  pitch > 0: mũi dịch XUỐNG trên ảnh (cúi xuống)
+"""
+import numpy as np
+import cv2
+
+import config
+
+# 6 điểm PnP theo báo cáo mục 3.3.2: mũi 1, cằm 152, khóe mắt ngoài 33 và 263, khóe miệng 61 và 291.
+PNP_IDX = [1, 152, 33, 263, 61, 291]
+# Mô hình 3D chuẩn (mm) trong hệ camera: x phải, y xuống, z ra xa camera. [CHƯA XÁC NHẬN] tọa độ phổ biến, không phải của riêng ai.
+# Điểm 33 và 61 nằm bên trái ảnh, 263 và 291 nằm bên phải ảnh.
+MODEL_3D = np.array([
+    [0.0, 0.0, 0.0],
+    [0.0, 63.6, 12.5],
+    [-43.3, -32.7, 26.0],
+    [43.3, -32.7, 26.0],
+    [-28.9, 28.9, 24.1],
+    [28.9, 28.9, 24.1],
+], dtype=np.float64)
+
+# [CHƯA XÁC NHẬN] Chỉ số điểm mốc mắt/miệng thường dùng với Face Mesh; kiểm tra bằng lớp phủ trên giao diện.
+# Thứ tự P1..P6: P1, P4 là hai khóe mắt; (P2,P6) và (P3,P5) là các cặp mí trên/dưới.
+EYE_MP_RIGHT = [33, 160, 158, 133, 153, 144]
+EYE_MP_LEFT = [362, 385, 387, 263, 373, 380]
+# Thứ tự M1..M8: M1, M5 là hai khóe; cặp (M2,M8), (M3,M7), (M4,M6).
+MOUTH = [78, 82, 13, 312, 308, 317, 14, 87]
+# Hướng nhìn: (khóe A, khóe B, mí trên, mí dưới, tâm mống mắt)
+GAZE_EYES = [(33, 133, 159, 145, 468), (263, 362, 386, 374, 473)]
+IRIS_IDX = list(range(468, 478))
+
+
+def user_eye_indices():
+    """Trả về (chỉ số mắt trái người dùng, chỉ số mắt phải người dùng)."""
+    if config.USER_LEFT_IS_MP_RIGHT:
+        return EYE_MP_RIGHT, EYE_MP_LEFT
+    return EYE_MP_LEFT, EYE_MP_RIGHT
+
+
+def ear(px, idx):
+    """Công thức (2.2)."""
+    a = px[idx, :2]
+    return float((np.linalg.norm(a[1] - a[5]) + np.linalg.norm(a[2] - a[4]))
+                 / (2.0 * np.linalg.norm(a[0] - a[3]) + 1e-9))
+
+
+def mar(px):
+    """Công thức (2.3)."""
+    m = px[MOUTH, :2]
+    return float((np.linalg.norm(m[1] - m[7]) + np.linalg.norm(m[2] - m[6]) + np.linalg.norm(m[3] - m[5]))
+                 / (3.0 * np.linalg.norm(m[0] - m[4]) + 1e-9))
+
+
+def _wrap(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def head_pose(px, w, h):
+    """Trả về (yaw, pitch) theo độ, hoặc None nếu PnP thất bại. Dùng solvePnP + Rodrigues như báo cáo."""
+    img = np.ascontiguousarray(px[PNP_IDX, :2], dtype=np.float64)
+    f = float(w)
+    cam = np.array([[f, 0, w / 2.0], [0, f, h / 2.0], [0, 0, 1.0]])
+    ok, rvec, _ = cv2.solvePnP(MODEL_3D, img, cam, None, flags=cv2.SOLVEPNP_ITERATIVE)
+    if not ok:
+        return None
+    rot, _ = cv2.Rodrigues(rvec)
+    ang = cv2.RQDecomp3x3(rot)[0]  # (x, y, z) theo độ
+    return float(_wrap(ang[1])) * YAW_SIGN, float(_wrap(ang[0])) * PITCH_SIGN
+
+
+YAW_SIGN = -1.0   # chỉnh theo kết quả kiểm bằng ảnh tổng hợp (xem tests)
+PITCH_SIGN = 1.0
+
+
+def gaze(px):
+    """Độ lệch chuẩn hóa của tâm mống mắt so với hốc mắt, trung bình hai mắt, nhân GAZE_GAIN, giới hạn [-1, 1].
+    gx > 0: nhìn sang phải trên ảnh đã lật gương; gy > 0: nhìn xuống."""
+    vals = []
+    for a, b, top, bot, iris in GAZE_EYES:
+        pa, pb = px[a, :2], px[b, :2]
+        cx = (pa[0] + pb[0]) / 2.0
+        cy = (px[top, 1] + px[bot, 1]) / 2.0
+        half = abs(pa[0] - pb[0]) / 2.0 + 1e-6
+        vals.append(((px[iris, 0] - cx) / half, (px[iris, 1] - cy) / half))
+    gx, gy = np.mean(vals, axis=0)
+    return (float(np.clip(gx * config.GAZE_GAIN, -1, 1)), float(np.clip(gy * config.GAZE_GAIN, -1, 1)))
+
+
+def head_vec(yaw, pitch, p):
+    """H_x, H_y chuẩn hóa quanh góc trung tính (mục 3.3.2)."""
+    return ((yaw - p["neutral_yaw"]) / p["yaw_max"], (pitch - p["neutral_pitch"]) / p["pitch_max"])
+
+
+def cursor_vec(hx, hy, gx, gy, alpha):
+    """C = (1 - alpha) * H + alpha * G (công thức 2.1)."""
+    return ((1 - alpha) * hx + alpha * gx, (1 - alpha) * hy + alpha * gy)
+
+
+def map_to_screen(cx, cy, s, w_scr, h_scr):
+    """Công thức X_scr, Y_scr ở mục 3.3.2."""
+    x = np.clip((0.5 + 0.5 * s * cx) * w_scr, 0, w_scr - 1)
+    y = np.clip((0.5 + 0.5 * s * cy) * h_scr, 0, h_scr - 1)
+    return float(x), float(y)
