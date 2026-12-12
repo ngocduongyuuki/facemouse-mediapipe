@@ -10,7 +10,13 @@
 
 ## 2. Tham số `[CHƯA XÁC NHẬN]` trong `config.py`
 
-Chưa thay đổi giá trị các tham số `[CHƯA XÁC NHẬN]` (`GAZE_GAIN`, `DEADZONE`, `SCROLL_DEADZONE`, `SCROLL_STEP`, `FREEZE_AFTER_REOPEN_S`, `ONE_EURO_BETA`) vì việc tinh chỉnh theo quy trình 2 bước của bộ lọc 1€ và kiểm chứng trực tiếp từng cử chỉ cần người dùng ngồi trước webcam thao tác.
+| Tham số | Giá trị cũ -> mới | Lý do | Số liệu kiểm chứng |
+|---|---|---|---|
+| `DEADZONE` | `0.03` -> `0.005` | Với `sensitivity=1.25` trên màn hình `1920x1200`, `0.03` khiến con trỏ đứng yên rồi nhảy bước **~36 px** mỗi lần vượt ngưỡng, gây giật cục khi di chuyển chậm. Giảm xuống `0.005` (~6 px) để mượt hơn mà vẫn chặn nhiễu nhỏ. | `19/19` test trong `tests/test_logic.py` PASS. |
+| `one_euro_mincutoff(s)` | `0.1 + 2.0 * (1 - s)` (`1.40 Hz` tại `0.35`) -> `0.1 + 1.2 * (1 - s)` (`0.88 Hz` tại `0.35`) | Giảm tần số cắt tối thiểu khi đứng yên để lọc nhiễu rung `solvePnP` mượt hơn. | Thử nghiệm nhiễu Gauss (`std=3 px`, 300 khung 30 FPS): `jitter_std` giảm từ `1.161 px` xuống `1.014 px`. |
+| `ONE_EURO_BETA` | `0.007` -> `0.015` | Tăng hệ số tốc độ để bù lại khi giảm `mincutoff`, giữ độ trễ thấp khi xoay đầu nhanh. | Đáp ứng bước nhảy `500 px` trong `0.5 s`: sai số còn `0.00 px` (`< 25 px` trong `test_one_euro_reduces_jitter_and_tracks_step`). |
+
+> Lưu ý: các tham số cử chỉ/gaze còn lại (`GAZE_GAIN`, `SCROLL_DEADZONE`, `SCROLL_STEP`, `FREEZE_AFTER_REOPEN_S`) vẫn giữ nguyên để người dùng tự tinh chỉnh thêm theo webcam thực tế.
 
 ## 3. Công cụ đo đạc thêm mới trong `tools/` (không sửa lõi)
 

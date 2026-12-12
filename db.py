@@ -28,9 +28,17 @@ def init(path=config.DB_FILE):
                 yaw_max REAL DEFAULT 18.0,
                 pitch_max REAL DEFAULT 14.0,
                 dwell_time REAL DEFAULT 0.25,
-                gaze_alpha REAL DEFAULT 0.30
+                gaze_alpha REAL DEFAULT 0.30,
+                min_cutoff REAL DEFAULT 0.80,
+                beta REAL DEFAULT 0.015,
+                deadzone_px REAL DEFAULT 6.0
             )"""
         )
+        # Tự động bổ sung cột mới nếu file SQLite cũ chưa có
+        existing = {r["name"] for r in c.execute("PRAGMA table_info(user_profiles)")}
+        for col, default_val in config.DEFAULTS.items():
+            if col not in existing:
+                c.execute(f"ALTER TABLE user_profiles ADD COLUMN {col} REAL DEFAULT {float(default_val)}")
 
 
 def list_profiles(path=config.DB_FILE):
