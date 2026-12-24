@@ -17,6 +17,7 @@ def analyze(path):
     t = np.array([float(r["t"]) for r in rows])
     fps = np.array([float(r["fps"]) for r in rows])
     inf = np.array([float(r["infer_ms"]) for r in rows])
+    e2e = np.array([float(r["e2e_ms"]) for r in rows]) if "e2e_ms" in rows[0] else None
     el = np.array([float(r["ear_l"]) for r in rows])
     er = np.array([float(r["ear_r"]) for r in rows])
     mar = np.array([float(r["mar"]) for r in rows])
@@ -36,6 +37,8 @@ def analyze(path):
     print(f"Số khung: {len(rows)} | Thời lượng: {dur_s:.1f} s")
     print(f"FPS: mean={fps.mean():.2f}, max={fps.max():.2f}, min={fps.min():.2f}")
     print(f"Infer (ms): mean={inf.mean():.2f}, p95={np.percentile(inf, 95):.2f}, max={inf.max():.2f}")
+    if e2e is not None:
+        print(f"E2E (ms): mean={e2e.mean():.2f}, p95={np.percentile(e2e, 95):.2f}, max={e2e.max():.2f}")
     print(f"EAR trái: mean={el.mean():.3f}, std={el.std():.3f}, min={el.min():.3f}, max={el.max():.3f}")
     print(f"EAR phải: mean={er.mean():.3f}, std={er.std():.3f}, min={er.min():.3f}, max={er.max():.3f}")
     print(f"MAR: mean={mar.mean():.3f}, std={mar.std():.3f}, min={mar.min():.3f}, max={mar.max():.3f}")

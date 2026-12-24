@@ -4,6 +4,7 @@ Quy ước đầu ra (đã kiểm bằng ảnh tổng hợp trong tests/test_log
   yaw   > 0: mũi dịch sang PHẢI trên ảnh đã lật gương (con trỏ đi sang phải)
   pitch > 0: mũi dịch XUỐNG trên ảnh (cúi xuống)
 """
+import math
 import numpy as np
 import cv2
 
@@ -89,9 +90,18 @@ def gaze(px):
     return (float(np.clip(gx * config.GAZE_GAIN, -1, 1)), float(np.clip(gy * config.GAZE_GAIN, -1, 1)))
 
 
+def _safe_denom(v):
+    """Tránh chia cho 0 nhưng vẫn giữ nguyên dấu của mẫu số."""
+    v = float(v)
+    return math.copysign(max(abs(v), 1e-6), v) if v != 0.0 else 1e-6
+
+
 def head_vec(yaw, pitch, p):
     """H_x, H_y chuẩn hóa quanh góc trung tính (mục 3.3.2)."""
-    return ((yaw - p["neutral_yaw"]) / p["yaw_max"], (pitch - p["neutral_pitch"]) / p["pitch_max"])
+    return (
+        (yaw - p["neutral_yaw"]) / _safe_denom(p["yaw_max"]),
+        (pitch - p["neutral_pitch"]) / _safe_denom(p["pitch_max"]),
+    )
 
 
 def cursor_vec(hx, hy, gx, gy, alpha):
@@ -99,8 +109,17 @@ def cursor_vec(hx, hy, gx, gy, alpha):
     return ((1 - alpha) * hx + alpha * gx, (1 - alpha) * hy + alpha * gy)
 
 
+def _shape_axis(v, gamma):
+    """Đáp ứng phi tuyến giữ dấu: vùng tâm mịn hơn khi gamma > 1, vẫn đạt 1.0 ở biên."""
+    return math.copysign(abs(v) ** gamma, v) if v != 0.0 else 0.0
+
+
 def map_to_screen(cx, cy, s, w_scr, h_scr):
-    """Công thức X_scr, Y_scr ở mục 3.3.2."""
+    """Công thức X_scr, Y_scr ở mục 3.3.2 kết hợp đường cong chính xác CURSOR_GAMMA."""
+    gamma = getattr(config, "CURSOR_GAMMA", 1.0)
+    if gamma != 1.0:
+        cx = _shape_axis(cx, gamma)
+        cy = _shape_axis(cy, gamma)
     x = np.clip((0.5 + 0.5 * s * cx) * w_scr, 0, w_scr - 1)
     y = np.clip((0.5 + 0.5 * s * cy) * h_scr, 0, h_scr - 1)
     return float(x), float(y)

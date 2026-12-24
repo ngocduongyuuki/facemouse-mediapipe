@@ -51,14 +51,6 @@ def create_app(worker, db_path=config.DB_FILE):
         worker.set_params(upd)
         return jsonify(ok=True, params=worker.get_params())
 
-    @app.route("/api/beauty", methods=["GET", "POST"])
-    def beauty():
-        if request.method == "GET":
-            return jsonify(worker.get_beauty())
-        d = request.get_json(silent=True) or {}
-        worker.set_beauty(d)
-        return jsonify(ok=True, beauty=worker.get_beauty())
-
     @app.route("/api/profiles", methods=["GET", "POST"])
     def profiles():
         if request.method == "GET":

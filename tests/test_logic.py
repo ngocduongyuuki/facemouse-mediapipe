@@ -306,6 +306,68 @@ def test_flask_endpoints():
         assert c.get("/api/status").get_json()["calib"]["running"] is True
 
 
+def test_head_vec_zero_and_negative_denom():
+    p_zero = dict(config.DEFAULTS, yaw_max=0.0, pitch_max=0.0)
+    hx, hy = G.head_vec(5.0, -3.0, p_zero)
+    assert np.isfinite(hx) and np.isfinite(hy)
+    p_neg = dict(config.DEFAULTS, yaw_max=-18.0, pitch_max=14.0)
+    hx_n, hy_n = G.head_vec(9.0, 7.0, p_neg)
+    assert abs(hx_n - (-0.5)) < 1e-9 and abs(hy_n - 0.5) < 1e-9
+
+
+def test_one_euro_edge_inputs():
+    f = OneEuro(mincutoff=0.0, beta=0.0, dcutoff=0.0)
+    assert f.filter(100.0, 0.0) == 100.0
+    assert f.filter(120.0, 0.0) == 120.0  # te <= 0 không chia cho 0
+    v = f.filter(150.0, 0.033)
+    assert np.isfinite(v)
+
+
+def test_no_face_stops_mouse_and_resets():
+    from vision import VisionWorker
+    w = VisionWorker(dry_run=True)
+    w.set_active(True)
+    _frame_run(w, [(10, {})])
+    n_before = len(w.mouse.log)
+    assert n_before > 0 and w._last_c is not None
+    empty_res = type("E", (), {"multi_face_landmarks": []})()
+    frame0 = np.zeros((H, W, 3), np.uint8)
+    w._process(frame0, empty_res, 1.0)
+    assert w.st["face"] is False and w.st["gesture"] == "no_face"
+    assert len(w.mouse.log) == n_before
+    assert w._last_c is not None  # mất 1 frame chưa reset _last_c
+    for k in range(2, 6):
+        w._process(frame0, empty_res, 1.0 + k * DT)
+    assert w._last_c is None       # mất >= 5 frame mới reset bộ lọc & _last_c
+    assert len(w.mouse.log) == n_before
+
+
+def test_calibration_warns_when_eyes_not_closed():
+    from vision import VisionWorker
+    w = VisionWorker(dry_run=True)
+    w.start_calibration()
+    w._calib["t0"] = 0.0
+    t, frame0 = 0.0, np.zeros((H, W, 3), np.uint8)
+    seq = [(3.0, {}), (2.0, {}), (2.0, {}), (3.2, dict(mouth_open=True))]  # bước 2b không nhắm mắt
+    for dur, kw in seq:
+        for _ in range(int(dur / DT)):
+            w._process(frame0.copy(), _R(face_px(**kw)), t)
+            t += DT
+    assert w._calib is None
+    assert "Cảnh báo" in w._calib_msg
+    assert abs(w.get_params()["ear_threshold"] - 0.65 * 0.4) < 0.03
+
+
+def test_evaluate_gestures_classify():
+    from tools.evaluate_gestures import GESTURE_SPECS, _classify
+    m_left = dict((k, m) for k, _, m, _ in GESTURE_SPECS)["left_click"]
+    assert _classify(["left_click"], m_left)[0] == "tp"
+    assert _classify(["right_click"], m_left)[0] == "fp"
+    assert _classify([], m_left)[0] == "fn"
+    assert _classify([], None)[0] == "tp"
+    assert _classify(["left_click"], None)[0] == "fp"
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

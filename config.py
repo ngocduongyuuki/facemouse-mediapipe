@@ -23,31 +23,18 @@ FACE_MESH = dict(            # [BC]
     min_tracking_confidence=0.6,
 )
 
-# ---- Giá trị mặc định hồ sơ người dùng (Bảng 3.2 + hiệu chỉnh độ mượt) ----
+# ---- Giá trị mặc định hồ sơ người dùng (Bảng 3.2) ----
 DEFAULTS = {                 # [BC]
     "neutral_yaw": 0.0,
     "neutral_pitch": 0.0,
-    "ear_threshold": 0.24,
+    "ear_threshold": 0.20,
     "mar_threshold": 0.55,
-    "sensitivity": 1.25,
-    "smoothing_factor": 0.35,
+    "sensitivity": 1.0,
+    "smoothing_factor": 0.70,
     "yaw_max": 18.0,
     "pitch_max": 14.0,
     "dwell_time": 0.18,
-    "gaze_alpha": 0.30,
-    "min_cutoff": 0.80,      # [CHƯA XÁC NHẬN] 1€ Filter min_cutoff (Hz): thấp = mượt khi đứng yên
-    "beta": 0.015,           # [CHƯA XÁC NHẬN] 1€ Filter beta: cao = bám nhanh khi xoay đầu
-    "deadzone_px": 6.0,      # [CHƯA XÁC NHẬN] bán kính vùng chết Euclidean trên màn hình (px)
-}
-
-# ---- Mặc định bộ lọc làm đẹp camera (Display Frame) ----
-BEAUTY_DEFAULTS = {
-    "enabled": False,
-    "smooth": 35,            # 0..100 (%) làm mịn da
-    "brightness": 8,         # -40..+50 độ sáng
-    "warmth": 8,             # -20..+35 độ hồng hào / ấm áp
-    "contrast": 1.08,        # 0.80..1.40 độ trong trẻo / tương phản
-    "show_landmarks": True,  # hiện/ẩn chấm xanh landmark trên video
+    "gaze_alpha": 0.25,
 }
 
 # ---- Hiệu chỉnh (mục 4.2 và 3.5) ----
@@ -60,8 +47,8 @@ TAU_MAR_FRACTION = 0.5       # [CHƯA XÁC NHẬN] báo cáo chưa nêu công th
 TAU_MAR_MIN_RISE = 0.05      # [CHƯA XÁC NHẬN] nếu mở miệng tăng MAR ít hơn mức này thì giữ ngưỡng cũ
 
 # ---- Cử chỉ (Bảng 3.1) ----
-WINK_OTHER_MARGIN = 0.05     # [BC] mắt kia phải > tau + 0.05
-WINK_MAX_S = 0.80            # nới rộng giới hạn trên (trước: 0.60 s) để nháy chậm vẫn ăn click
+WINK_OTHER_MARGIN = 0.02     # [BC] mắt kia phải > tau + margin (nới nhẹ để tránh nheo mắt kia làm trượt wink)
+WINK_MAX_S = 0.60            # [BC] nháy hợp lệ dwell_time - 0.60 s
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
 BOTH_CLOSED_IGNORE_S = 0.8   # [BC] nhắm 2 mắt < 0.8 s: bỏ qua
@@ -71,22 +58,24 @@ FREEZE_AFTER_REOPEN_S = 0.15  # [CHƯA XÁC NHẬN] giữ con trỏ sau khi mở
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
 SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
 SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn
-DEADZONE = 0.005             # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa (trước: 0.03 gây nhảy bước ~36px)
+DEADZONE = 0.05              # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa
 
 # ---- Ánh xạ con trỏ ----
-GAZE_GAIN = 3.0              # [CHƯA XÁC NHẬN] độ lệch mống mắt thô nhỏ, cần khuếch đại về [-1, 1]
+GAZE_GAIN = 1.8              # [CHƯA XÁC NHẬN] độ lệch mống mắt thô nhỏ, cần khuếch đại về [-1, 1]
+CURSOR_GAMMA = 1.35          # [CHƯA XÁC NHẬN] đường cong phi tuyến (>1 giúp vùng tâm mịn để bấm chi tiết nhỏ)
+PRE_WINK_FREEZE_MARGIN = 0.025  # [CHƯA XÁC NHẬN] khóa con trỏ sớm khi mắt bắt đầu khép gần ngưỡng click
 # Ảnh được lật gương trước khi suy luận. Giả định: mắt trái của NGƯỜI DÙNG là bộ điểm "mắt phải" (33...) của MediaPipe.
 USER_LEFT_IS_MP_RIGHT = True  # [CHƯA XÁC NHẬN] nếu nháy trái lại hiện ở ear_r, đổi thành False
 
 # ---- Bộ lọc ----
 SAVGOL_WINDOW = 5            # [BC]
 SAVGOL_POLY = 2              # [BC]
-ONE_EURO_BETA = 0.015        # [CHƯA XÁC NHẬN] hệ số tốc độ của bộ lọc 1€ (trước: 0.007; tăng để giảm trễ khi xoay nhanh)
+ONE_EURO_BETA = 0.03         # [CHƯA XÁC NHẬN] hệ số tốc độ của bộ lọc 1€ (tinh chỉnh theo quy trình 2 bước của tác giả)
 
 
 def one_euro_mincutoff(smoothing_factor):
     """[CHƯA XÁC NHẬN] Quy đổi thanh trượt 'làm mượt' (0..1, Bảng 3.2) sang mincutoff (Hz)."""
-    return 0.1 + 1.2 * (1.0 - float(smoothing_factor))
+    return 0.03 + 0.8 * (1.0 - float(smoothing_factor))
 
 
 # ---- An toàn thao tác chuột ----

@@ -1,6 +1,5 @@
-"""Luồng thị giác máy tính: camera -> tách 2 luồng (Processing Frame cho MediaPipe / Display Frame cho Beauty UI)."""
+"""Luồng thị giác máy tính: camera -> tiền xử lý -> MediaPipe -> đặc trưng -> lọc -> cử chỉ -> chuột -> khung hình JPEG."""
 import csv
-import math
 import os
 import threading
 import time
@@ -71,11 +70,13 @@ class VisionWorker(threading.Thread):
         self._calib_msg = ""
         self._reset_filters()
         self._last_c = None
-        self._last_xy = None
-        self.beauty = dict(config.BEAUTY_DEFAULTS)
+        self._no_face_frames = 0
+        self._on_events = None
+        self._last_ev = ""
+        self._last_ev_t = 0.0
         self._log_path = log_path
         self.st = {"fps": 0.0, "ear_l": 0.0, "ear_r": 0.0, "mar": 0.0, "gesture": "idle",
-                   "infer_ms": 0.0, "face": False, "cam_ok": False, "error": ""}
+                   "last_event": "", "infer_ms": 0.0, "e2e_ms": 0.0, "face": False, "cam_ok": False, "error": ""}
 
     # ---------- API cho Flask ----------
     def set_active(self, on):
@@ -84,7 +85,6 @@ class VisionWorker(threading.Thread):
             self.engine.reset()
             self._reset_filters()
             self._last_c = None
-            self._last_xy = None
 
     def set_params(self, d):
         with self.lock:
@@ -96,22 +96,9 @@ class VisionWorker(threading.Thread):
         with self.lock:
             return dict(self.params)
 
-    def set_beauty(self, d):
-        with self.lock:
-            for k, v in d.items():
-                if k in config.BEAUTY_DEFAULTS:
-                    if isinstance(config.BEAUTY_DEFAULTS[k], bool):
-                        self.beauty[k] = bool(v)
-                    else:
-                        self.beauty[k] = float(v)
-
-    def get_beauty(self):
-        with self.lock:
-            return dict(self.beauty)
-
     def start_calibration(self):
         with self.lock:
-            self._calib = {"t0": time.perf_counter(), "neutral": [], "mar0": [], "ear": [], "mar": []}
+            self._calib = {"t0": time.perf_counter(), "neutral": [], "mar0": [], "ear": [], "ear_close": [], "mar": []}
             self._calib_msg = ""
             self.active = False
 
@@ -120,7 +107,6 @@ class VisionWorker(threading.Thread):
             s = dict(self.st)
             s["active"] = self.active
             s["params"] = dict(self.params)
-            s["beauty"] = dict(self.beauty)
             s["calib"] = self._calib_info()
         return s
 
@@ -134,7 +120,7 @@ class VisionWorker(threading.Thread):
 
     # ---------- nội bộ ----------
     def _reset_filters(self):
-        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar", "gx", "gy")}
+        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar", "gx", "gy", "yaw", "pitch")}
         self.oe_x = OneEuro(beta=config.ONE_EURO_BETA)
         self.oe_y = OneEuro(beta=config.ONE_EURO_BETA)
 
@@ -178,7 +164,9 @@ class VisionWorker(threading.Thread):
             c["mar0"].append(mar)
         elif e < n + eo:
             c["ear"].append((ear_l + ear_r) / 2.0)
-        elif e >= n + eo + ec and e < total:
+        elif e < n + eo + ec:
+            c["ear_close"].append(min(ear_l, ear_r))
+        elif e < total:
             c["mar"].append(mar)
         if e >= total:
             self._calib_finish()
@@ -193,6 +181,10 @@ class VisionWorker(threading.Thread):
         upd = {"neutral_yaw": float(yaw0), "neutral_pitch": float(pitch0),
                "ear_threshold": config.TAU_EAR_FACTOR * ear_open}
         msg = "Xong: EAR_open=%.3f, tau_EAR=%.3f" % (ear_open, upd["ear_threshold"])
+        if len(c.get("ear_close", [])) >= 5:
+            ear_closed = float(np.percentile(c["ear_close"], 20))
+            if ear_open - ear_closed < 0.05 or ear_closed >= upd["ear_threshold"]:
+                msg += " (Cảnh báo: chênh lệch mở/nhắm mắt nhỏ: EAR_closed=%.3f)" % ear_closed
         if len(c["mar"]) >= 5 and len(c["mar0"]) >= 5:
             base, peak = float(np.median(c["mar0"])), float(np.max(c["mar"]))
             if peak - base > config.TAU_MAR_MIN_RISE:
@@ -208,33 +200,6 @@ class VisionWorker(threading.Thread):
         for i in idx:
             cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 1, (0, 255, 0), -1)
 
-    @staticmethod
-    def _apply_beauty(img, b):
-        """Luồng 2 (Display Frame): làm mịn da + ánh sáng/tương phản + sắc ấm nhanh trên CPU."""
-        h, w = img.shape[:2]
-        smooth = float(b.get("smooth", 0.0))
-        if smooth > 0.0:
-            # Giảm kích thước 1/2 trước khi bilateralFilter để giữ >= 25 FPS mà vẫn bảo toàn biên mắt/môi
-            small = cv2.resize(img, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
-            filt = cv2.bilateralFilter(small, d=5, sigmaColor=40, sigmaSpace=40)
-            up = cv2.resize(filt, (w, h), interpolation=cv2.INTER_LINEAR)
-            alpha = min(0.75, (smooth / 100.0) * 0.75)
-            img = cv2.addWeighted(up, alpha, img, 1.0 - alpha, 0)
-
-        contrast = float(b.get("contrast", 1.0))
-        brightness = float(b.get("brightness", 0.0))
-        if abs(contrast - 1.0) > 1e-3 or abs(brightness) > 1e-3:
-            img = cv2.convertScaleAbs(img, alpha=contrast, beta=brightness)
-
-        warmth = float(b.get("warmth", 0.0))
-        if abs(warmth) > 1e-3:
-            # LUT 256 mức trên kênh Đỏ (+) và Xanh dương (-) cho tông hồng hào/ấm áp cực nhanh
-            lut_r = np.clip(np.arange(256, dtype=np.float32) + warmth, 0, 255).astype(np.uint8)
-            lut_b = np.clip(np.arange(256, dtype=np.float32) - 0.6 * warmth, 0, 255).astype(np.uint8)
-            img[:, :, 2] = cv2.LUT(img[:, :, 2], lut_r)
-            img[:, :, 0] = cv2.LUT(img[:, :, 0], lut_b)
-        return img
-
     def _publish(self, frame):
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, config.JPEG_QUALITY])
         if ok:
@@ -243,17 +208,24 @@ class VisionWorker(threading.Thread):
                 self._frame_id += 1
                 self.cond.notify_all()
 
+    def _handle_no_face(self):
+        self.engine.reset()
+        self.st["face"] = False
+        self.st["gesture"] = "no_face"
+        self._no_face_frames += 1
+        if self._no_face_frames >= 5:
+            self._reset_filters()
+            self._last_c = None
+        return None
+
     def _process(self, frame, res, now):
         """Trả về (ear_l, ear_r, mar, gesture, events)."""
         h, w = frame.shape[:2]
         lms = res.multi_face_landmarks
         if not lms or len(lms[0].landmark) < 478:
-            self.engine.reset()
-            self.st["face"] = False
-            return None
+            return self._handle_no_face()
         px = np.array([[p.x * w, p.y * h, p.z * w] for p in lms[0].landmark])
-        if self.beauty.get("show_landmarks", True):
-            self._draw(frame, px)
+        self._draw(frame, px)
         li, ri = geometry.user_eye_indices()
         ear_l = self.sm["ear_l"].push(geometry.ear(px, li))
         ear_r = self.sm["ear_r"].push(geometry.ear(px, ri))
@@ -262,8 +234,10 @@ class VisionWorker(threading.Thread):
         gx, gy = self.sm["gx"].push(gx), self.sm["gy"].push(gy)
         pose = geometry.head_pose(px, w, h)
         if pose is None:
-            return None
-        yaw, pitch = pose
+            return self._handle_no_face()
+        self._no_face_frames = 0
+        yaw = self.sm["yaw"].push(pose[0])
+        pitch = self.sm["pitch"].push(pose[1])
         self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar)
         events, status = [], "idle"
         with self.lock:
@@ -278,21 +252,16 @@ class VisionWorker(threading.Thread):
                 events, status, freeze = self.engine.update(now, ear_l, ear_r, mar, hy, p)
                 if not freeze:
                     c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
-                    x, y = geometry.map_to_screen(c[0], c[1], p["sensitivity"], *self.mouse.size)
-                    # Cập nhật động tham số 1€ Filter (min_cutoff, beta)
-                    self.oe_x.mincutoff = self.oe_y.mincutoff = max(0.05, float(p["min_cutoff"]))
-                    self.oe_x.beta = self.oe_y.beta = max(0.0, float(p["beta"]))
-                    fx, fy = self.oe_x.filter(x, now), self.oe_y.filter(y, now)
-                    # Deadzone Euclidean theo pixel trên màn hình để khử rung khi giữ đầu yên
-                    dz = max(0.0, float(p["deadzone_px"]))
-                    if self._last_xy is None or math.hypot(fx - self._last_xy[0], fy - self._last_xy[1]) >= dz:
-                        self._last_xy = (fx, fy)
-                        try:
-                            self.mouse.move(fx, fy)
-                        except Exception as e:  # FailSafeException khi con trỏ chạm góc màn hình
-                            self.active = False
-                            status = "failsafe"
-                            print("[Mouse] dừng điều khiển:", type(e).__name__)
+                    if self._last_c is None or max(abs(c[0] - self._last_c[0]), abs(c[1] - self._last_c[1])) >= config.DEADZONE:
+                        self._last_c = c
+                    x, y = geometry.map_to_screen(self._last_c[0], self._last_c[1], p["sensitivity"], *self.mouse.size)
+                    self.oe_x.mincutoff = self.oe_y.mincutoff = config.one_euro_mincutoff(p["smoothing_factor"])
+                    try:
+                        self.mouse.move(self.oe_x.filter(x, now), self.oe_y.filter(y, now))
+                    except Exception as e:  # FailSafeException khi con trỏ chạm góc màn hình
+                        self.active = False
+                        status = "failsafe"
+                        print("[Mouse] dừng điều khiển:", type(e).__name__)
                 for ev in events:
                     if ev == "pause":
                         self.active = False
@@ -307,6 +276,12 @@ class VisionWorker(threading.Thread):
             else:
                 status = "paused"
         self.st["gesture"] = status
+        if events:
+            self._last_ev = events[-1]
+            self._last_ev_t = now
+            if self._on_events:
+                self._on_events(events)
+        self.st["last_event"] = self._last_ev if (now - self._last_ev_t) < 1.2 else ""
         return ear_l, ear_r, mar, status, events
 
     def run(self):
@@ -322,7 +297,7 @@ class VisionWorker(threading.Thread):
         if self._log_path:
             logf = open(self._log_path, "w", newline="")
             writer = csv.writer(logf)
-            writer.writerow(["t", "fps", "infer_ms", "ear_l", "ear_r", "mar", "gesture", "events"])
+            writer.writerow(["t", "fps", "infer_ms", "e2e_ms", "ear_l", "ear_r", "mar", "gesture", "events"])
         cap = None
         last = time.perf_counter()
         t_start = last
@@ -338,8 +313,8 @@ class VisionWorker(threading.Thread):
                 cap.release()
                 cap = None
                 continue
+            t_frame = time.perf_counter()
             frame = cv2.flip(frame, 1)  # [BC] lật gương
-            # Luồng 1 (Processing Frame): ảnh gốc + CLAHE cho MediaPipe Face Mesh
             proc = frame
             if config.USE_CLAHE:
                 l, a, b = cv2.split(cv2.cvtColor(frame, cv2.COLOR_BGR2LAB))
@@ -349,21 +324,22 @@ class VisionWorker(threading.Thread):
             res = face_mesh.process(rgb)
             infer_ms = (time.perf_counter() - t0) * 1000.0
             now = time.perf_counter()
-            # Luồng 2 (Display Frame): áp dụng bộ lọc làm đẹp riêng trước khi vẽ landmark & stream MJPEG
-            beauty = self.get_beauty()
-            disp = self._apply_beauty(frame.copy(), beauty) if beauty.get("enabled") else frame
-            out = self._process(disp, res, now)
+            out = self._process(frame, res, now)
+            done = time.perf_counter()
+            e2e_ms = (done - t_frame) * 1000.0
             dt = now - last
             last = now
             if dt > 0:
                 self.st["fps"] = 0.9 * self.st["fps"] + 0.1 * (1.0 / dt) if self.st["fps"] else 1.0 / dt
             self.st["infer_ms"] = infer_ms
+            self.st["e2e_ms"] = e2e_ms
             if out is None and self.st["face"] is False:
                 self.st["gesture"] = "no_face"
             if writer and out:
                 writer.writerow(["%.3f" % (now - t_start), "%.1f" % self.st["fps"], "%.1f" % infer_ms,
-                                 "%.3f" % out[0], "%.3f" % out[1], "%.3f" % out[2], out[3], "|".join(out[4])])
-            self._publish(disp)
+                                 "%.1f" % e2e_ms, "%.3f" % out[0], "%.3f" % out[1], "%.3f" % out[2],
+                                 out[3], "|".join(out[4])])
+            self._publish(frame)
         if cap:
             cap.release()
         if logf:

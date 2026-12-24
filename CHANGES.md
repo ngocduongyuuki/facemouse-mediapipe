@@ -10,16 +10,17 @@
 
 ## 2. Tham số `[CHƯA XÁC NHẬN]` trong `config.py`
 
-| Tham số | Giá trị cũ -> mới | Lý do | Số liệu kiểm chứng |
-|---|---|---|---|
-| `DEADZONE` | `0.03` -> `0.005` | Với `sensitivity=1.25` trên màn hình `1920x1200`, `0.03` khiến con trỏ đứng yên rồi nhảy bước **~36 px** mỗi lần vượt ngưỡng, gây giật cục khi di chuyển chậm. Giảm xuống `0.005` (~6 px) để mượt hơn mà vẫn chặn nhiễu nhỏ. | `19/19` test trong `tests/test_logic.py` PASS. |
-| `one_euro_mincutoff(s)` | `0.1 + 2.0 * (1 - s)` (`1.40 Hz` tại `0.35`) -> `0.1 + 1.2 * (1 - s)` (`0.88 Hz` tại `0.35`) | Giảm tần số cắt tối thiểu khi đứng yên để lọc nhiễu rung `solvePnP` mượt hơn. | Thử nghiệm nhiễu Gauss (`std=3 px`, 300 khung 30 FPS): `jitter_std` giảm từ `1.161 px` xuống `1.014 px`. |
-| `ONE_EURO_BETA` | `0.007` -> `0.015` | Tăng hệ số tốc độ để bù lại khi giảm `mincutoff`, giữ độ trễ thấp khi xoay đầu nhanh. | Đáp ứng bước nhảy `500 px` trong `0.5 s`: sai số còn `0.00 px` (`< 25 px` trong `test_one_euro_reduces_jitter_and_tracks_step`). |
-
-> Lưu ý: các tham số cử chỉ/gaze còn lại (`GAZE_GAIN`, `SCROLL_DEADZONE`, `SCROLL_STEP`, `FREEZE_AFTER_REOPEN_S`) vẫn giữ nguyên để người dùng tự tinh chỉnh thêm theo webcam thực tế.
+Chưa thay đổi giá trị các tham số `[CHƯA XÁC NHẬN]` (`GAZE_GAIN`, `DEADZONE`, `SCROLL_DEADZONE`, `SCROLL_STEP`, `FREEZE_AFTER_REOPEN_S`, `ONE_EURO_BETA`) vì việc tinh chỉnh theo quy trình 2 bước của bộ lọc 1€ và kiểm chứng trực tiếp từng cử chỉ cần người dùng ngồi trước webcam thao tác.
 
 ## 3. Công cụ đo đạc thêm mới trong `tools/` (không sửa lõi)
 
-- `tools/analyze_csv.py`: Phân tích file CSV sinh ra bởi `python app.py --log <ten.csv>` (FPS, `infer_ms`, EAR/MAR, đếm cử chỉ và số click nhầm/phút).
-- `tools/measure_perf.py`: Đo CPU (%), RAM Working Set (MB), FPS và `infer_ms` của tiến trình `app.py --dry-run` (mặc định 300 giây = 5 phút).
-- `tools/measure_jitter_3modes.py`: Đo độ lệch chuẩn X, Y (px) ở 1920x1080 trong 10 giây cho 3 chế độ (Thô, Trung bình trượt W=5, Bộ lọc kết hợp SG + 1€) phục vụ Bảng 4.4.
+- `tools/analyze_csv.py`: Phân tích file CSV sinh ra bởi `python app.py --log <ten.csv>` (FPS, `infer_ms`, `e2e_ms` nếu có, EAR/MAR, đếm cử chỉ và số click nhầm/phút).
+- `tools/measure_perf.py`: Đo CPU (%), RAM Working Set (MB), FPS, `infer_ms` và `e2e_ms` nội bộ của tiến trình `app.py --dry-run` (mặc định 300 giây = 5 phút); hỗ trợ `--out-json` và `--out-csv`.
+- `tools/measure_jitter_3modes.py`: Đo độ lệch chuẩn X, Y (px) ở 1920x1080 trong 10 giây cho 3 chế độ (Thô, Trung bình trượt W=5, Bộ lọc kết hợp SG + 1€); hỗ trợ `--out-json` và `--out-csv`.
+- `tools/evaluate_gestures.py`: Đánh giá độ chính xác nhận diện cử chỉ (Đúng TP / Nhận nhầm FP / Bỏ sót FN) ở chế độ `dry-run` cho 100 lần/cử chỉ (Bảng 4.2); hỗ trợ `--out-json` và `--out-csv`.
+
+## 4. Chuẩn hóa độ ổn định & kiểm thử biên
+
+- `geometry.py` (`head_vec`) & `filters.py` (`OneEuro._alpha`): Bảo vệ chia cho 0 với `_safe_denom()` (giữ nguyên dấu mẫu số) và giới hạn `max(cutoff, 1e-6)`, `max(te, 1e-6)`.
+- `vision.py`: Đồng nhất xử lý mất dấu khuôn mặt (`_handle_no_face`) cho cả `not lms` và `pose is None`, chỉ reset bộ lọc và `_last_c` sau 5 khung hình mất mặt liên tiếp; bổ sung `e2e_ms` vào `st` và CSV `--log`; ghi nhận `ear_close` ở bước 2b hiệu chỉnh để cảnh báo nếu độ chênh mở/nhắm mắt nhỏ (giữ nguyên `τ_EAR = 0.65 * EAR_open`).
+- `tests/test_logic.py`: Mở rộng lên **24/24 PASS** với các ca biên (`head_vec` mẫu số 0/âm, `OneEuro` biên, mất dấu khuôn mặt, cảnh báo hiệu chỉnh, phân loại cử chỉ).

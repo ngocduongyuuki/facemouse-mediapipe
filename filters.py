@@ -20,6 +20,8 @@ class OneEuro:
 
     @staticmethod
     def _alpha(te, cutoff):
+        cutoff = max(float(cutoff), 1e-6)
+        te = max(float(te), 1e-6)
         tau = 1.0 / (2.0 * math.pi * cutoff)
         return 1.0 / (1.0 + tau / te)
 

@@ -39,8 +39,6 @@ class GestureEngine:
         events = []
         status = "idle"
         closed = {"L": ear_l < tau, "R": ear_r < tau}
-        ear_val = {"L": ear_l, "R": ear_r}
-        other_side = {"L": "R", "R": "L"}
         other_ear = {"L": ear_r, "R": ear_l}
 
         if self.pending_t is not None and not self.second_started and t - self.pending_t > config.DOUBLE_GAP_S:
@@ -63,10 +61,7 @@ class GestureEngine:
                 self.pause_sent = False
                 self.last_event_free = t
             for s in ("L", "R"):
-                # Dễ nháy hơn ngoài thực tế: mắt kia chỉ cần không nhắm hẳn và chênh lệch EAR >= margin khi bắt đầu;
-                # khi đang trong nhịp nháy thì mắt kia nheo nhẹ (vẫn >= tau) sẽ không làm hủy nháy.
-                is_wink = (closed[s] and not closed[other_side[s]]
-                           and (self.wink[s] is not None or (other_ear[s] - ear_val[s]) >= config.WINK_OTHER_MARGIN))
+                is_wink = closed[s] and other_ear[s] > tau + config.WINK_OTHER_MARGIN
                 if is_wink:
                     if self.wink[s] is None:
                         self.wink[s] = t
@@ -108,7 +103,8 @@ class GestureEngine:
                 self.last_event_free = t
             self.mouth_start = None
 
-        freeze = (closed["L"] or closed["R"] or mar > tau_m
+        pre_wink = (ear_l < tau + config.PRE_WINK_FREEZE_MARGIN) or (ear_r < tau + config.PRE_WINK_FREEZE_MARGIN)
+        freeze = (closed["L"] or closed["R"] or pre_wink or mar > tau_m
                   or (t - self.last_event_free) < config.FREEZE_AFTER_REOPEN_S)
         return events, status, freeze
 

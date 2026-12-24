@@ -5,6 +5,8 @@
 """
 import argparse
 from collections import deque
+import csv
+import json
 import os
 import sys
 import time
@@ -23,6 +25,8 @@ def main():
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--w", type=int, default=1920)
     ap.add_argument("--h", type=int, default=1080)
+    ap.add_argument("--out-json", help="Xuất kết quả ra file JSON")
+    ap.add_argument("--out-csv", help="Xuất kết quả ra file CSV")
     args = ap.parse_args()
 
     cap = cv2.VideoCapture(config.CAMERA_INDEX)
@@ -83,10 +87,31 @@ def main():
         comb_xy.append((oe_x.filter(xc, now), oe_y.filter(yc, now)))
 
     cap.release()
+    rows = []
     print(f"Mẫu thu được: {len(raw_xy)} khung trong {args.seconds:.1f}s (màn hình {args.w}x{args.h})")
-    for label, arr in [("Thô", raw_xy), ("Trung bình trượt (W=5)", ma_xy), ("Bộ lọc kết hợp (SG+1€)", comb_xy)]:
+    for key, label, arr in [
+        ("raw", "Thô", raw_xy),
+        ("moving_avg_w5", "Trung bình trượt (W=5)", ma_xy),
+        ("savgol_one_euro", "Bộ lọc kết hợp (SG+1€)", comb_xy),
+    ]:
         a = np.array(arr)
-        print(f"{label:28s}: std_X = {a[:,0].std():.2f} px, std_Y = {a[:,1].std():.2f} px")
+        sx = round(float(a[:, 0].std()), 2) if len(a) else 0.0
+        sy = round(float(a[:, 1].std()), 2) if len(a) else 0.0
+        print(f"{label:28s}: std_X = {sx:.2f} px, std_Y = {sy:.2f} px")
+        rows.append({"mode": key, "label": label, "std_x_px": sx, "std_y_px": sy,
+                     "samples": len(raw_xy), "seconds": args.seconds, "width": args.w, "height": args.h})
+
+    if args.out_json:
+        os.makedirs(os.path.dirname(args.out_json) or ".", exist_ok=True)
+        with open(args.out_json, "w", encoding="utf-8") as f:
+            json.dump({"samples": len(raw_xy), "seconds": args.seconds, "width": args.w, "height": args.h, "modes": rows},
+                      f, ensure_ascii=False, indent=2)
+    if args.out_csv:
+        os.makedirs(os.path.dirname(args.out_csv) or ".", exist_ok=True)
+        with open(args.out_csv, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            w.writeheader()
+            w.writerows(rows)
 
 
 if __name__ == "__main__":
