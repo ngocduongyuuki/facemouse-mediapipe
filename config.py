@@ -30,11 +30,11 @@ DEFAULTS = {                 # [BC]
     "ear_threshold": 0.18,
     "mar_threshold": 0.55,
     "sensitivity": 1.35,
-    "smoothing_factor": 0.50,
+    "smoothing_factor": 0.55,
     "yaw_max": 18.0,
     "pitch_max": 14.0,
     "dwell_time": 0.18,
-    "gaze_alpha": 0.70,
+    "gaze_alpha": 0.0,
 }
 
 # ---- Hiệu chỉnh (mục 4.2 và 3.5) ----
@@ -55,17 +55,19 @@ WINK_RELEASE_HYST = 0.01     # [CHƯA XÁC NHẬN] độ trễ nhả mí tránh 
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
 BOTH_CLOSED_IGNORE_S = 0.8   # [BC] nhắm 2 mắt < 0.8 s: bỏ qua
-PAUSE_HOLD_S = 2.0           # [BC] mục 3.5: nhắm 2 mắt 2 s để tạm dừng
+PAUSE_BY_EYES_ENABLED = True # [CHƯA XÁC NHẬN] đặt False để chỉ bật/tắt bằng nút web
+PAUSE_HOLD_S = 3.5           # [CHƯA XÁC NHẬN] tăng từ 2.0 s -> 3.5 s tránh tự tắt oan khi dùng
+PAUSE_DEEP_FACTOR = 0.70     # [CHƯA XÁC NHẬN] cả 2 mắt phải tụt sâu < 0.70 * tau_EAR mới tính nhắm chặt pause
 DOUBLE_CLICK_ENABLED = True  # [RS] False = click trái thực hiện ngay, không chờ nháy đúp
 FREEZE_AFTER_REOPEN_S = 0.05  # [CHƯA XÁC NHẬN] giữ con trỏ ngắn sau khi mở mắt/khép miệng (trước: 0.15 s gây khựng)
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
 SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
 SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn
-DEADZONE = 0.005             # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa (~5-6 px)
+DEADZONE = 0.015             # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa (~15-19 px)
 
 # ---- Ánh xạ con trỏ ----
-GAZE_GAIN = 2.4              # [CHƯA XÁC NHẬN] khuếch đại độ lệch mống mắt về [-1, 1] cho quét mắt nhạy
-GAZE_Y_SCALE = 0.75          # [CHƯA XÁC NHẬN] cân bằng độ nhạy trục dọc sau khi chuẩn hóa theo chiều cao hốc mắt
+GAZE_GAIN = 1.0              # [CHƯA XÁC NHẬN] đặt 1.0 khi chạy thuần Head Pose (gaze_alpha=0.0)
+GAZE_Y_SCALE = 1.0           # [CHƯA XÁC NHẬN] tỷ lệ trục dọc khi chạy thuần Head Pose
 CURSOR_GAMMA = 1.0           # [CHƯA XÁC NHẬN] tuyến tính để tránh cảm giác giựt/tăng tốc bất thường
 PRE_WINK_FREEZE_MARGIN = 0.0    # [CHƯA XÁC NHẬN] 0 = tắt khóa sớm tránh mắt mở nhỏ gây khựng con trỏ
 # Ảnh được lật gương trước khi suy luận. Giả định: mắt trái của NGƯỜI DÙNG là bộ điểm "mắt phải" (33...) của MediaPipe.
@@ -76,8 +78,8 @@ SAVGOL_WINDOW = 5            # [BC]
 SAVGOL_POLY = 2              # [BC]
 SAVGOL_GAZE_WINDOW = 3       # [CHƯA XÁC NHẬN] cửa sổ ngắn riêng cho gx, gy để giảm trễ khi đảo mắt nhanh
 SAVGOL_GAZE_POLY = 1         # [CHƯA XÁC NHẬN] bậc 1 cho cửa sổ 3 khung của gaze
-ONE_EURO_BETA = 0.15         # [CHƯA XÁC NHẬN] hệ số tốc độ cao của bộ lọc 1€ (bám nhanh khi đảo mắt)
-ONE_EURO_DCUTOFF = 0.20      # [CHƯA XÁC NHẬN] tần số cắt đạo hàm êm khi nhìn yên một điểm (std_ratio ~0.43 < 0.50)
+ONE_EURO_BETA = 0.03         # [CHƯA XÁC NHẬN] hệ số tốc độ êm cho thuần Head Pose
+ONE_EURO_DCUTOFF = 0.5       # [CHƯA XÁC NHẬN] tần số cắt đạo hàm cân bằng cho Head Pose (std_ratio ~0.34 < 0.50)
 
 
 def one_euro_mincutoff(smoothing_factor):
@@ -87,6 +89,8 @@ def one_euro_mincutoff(smoothing_factor):
 
 # ---- An toàn thao tác chuột ----
 FAILSAFE = True              # [RS] chạm góc màn hình sẽ dừng điều khiển (không tắt FAILSAFE)
+MOUSE_SMOOTH_HZ = 120        # [CHƯA XÁC NHẬN] tần số luồng nội suy con trỏ nền EMA/Lerp (SetCursorPos)
+MOUSE_LERP_ALPHA = 0.35      # [CHƯA XÁC NHẬN] hệ số EMA/Lerp mỗi bước nội suy 120 Hz
 
 # ---- Luồng video ----
 JPEG_QUALITY = 55            # [CHƯA XÁC NHẬN] hạ từ 70 -> 55 để luồng MJPEG nhẹ hơn, ít nghẽn trình duyệt

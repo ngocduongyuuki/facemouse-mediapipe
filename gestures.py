@@ -63,11 +63,19 @@ class GestureEngine:
             for s in ("L", "R"):
                 if self.wink[s] is not None:
                     self._abort(s, events)
-            if self.both_start is None:
-                self.both_start = t
-            if t - self.both_start >= config.PAUSE_HOLD_S and not self.pause_sent:
-                events.append("pause")
-                self.pause_sent = True
+            deep_both = (
+                ear_l < tau_l * config.PAUSE_DEEP_FACTOR
+                and ear_r < tau_r * config.PAUSE_DEEP_FACTOR
+            )
+            if config.PAUSE_BY_EYES_ENABLED and deep_both:
+                if self.both_start is None:
+                    self.both_start = t
+                if t - self.both_start >= config.PAUSE_HOLD_S and not self.pause_sent:
+                    events.append("pause")
+                    self.pause_sent = True
+            else:
+                self.both_start = None
+                self.pause_sent = False
             status = "both_closed"
         else:
             if self.both_start is not None:

@@ -21,10 +21,14 @@ def create_app(worker, db_path=config.DB_FILE):
     def video_feed():
         def gen():
             last = -1
-            while True:
-                last, jpg = worker.wait_jpeg(last)
-                if jpg:
-                    yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+            worker.stream_enter()
+            try:
+                while not worker._stop_ev.is_set():
+                    last, jpg = worker.wait_jpeg(last)
+                    if jpg:
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+            finally:
+                worker.stream_exit()
         return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame")
 
     @app.route("/api/status")

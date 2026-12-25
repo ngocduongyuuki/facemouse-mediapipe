@@ -14,13 +14,21 @@ from gestures import GestureEngine
 
 
 class Mouse:
-    """Bọc PyAutoGUI. Không có màn hình/PyAutoGUI (hoặc dry_run) thì chỉ ghi lại sự kiện để kiểm thử."""
+    """Bọc PyAutoGUI + luồng nội suy EMA/Lerp 120 Hz (SetCursorPos trên Windows) để con trỏ trượt êm."""
 
     def __init__(self, dry_run=False):
         self.dry_run = dry_run
         self.log = []
         self.size = (1920, 1080)
         self._last_pos = None
+        self._last_target = None
+        self._target = None
+        self._cur = None
+        self._failsafe_hit = False
+        self._lock = threading.Lock()
+        self._stop_ev = threading.Event()
+        self._user32 = None
+        self._smooth_thread = None
         self._pg = None
         if not dry_run:
             try:
@@ -29,19 +37,101 @@ class Mouse:
                 pyautogui.FAILSAFE = config.FAILSAFE
                 self.size = tuple(pyautogui.size())
                 self._pg = pyautogui
+                if os.name == "nt":
+                    import ctypes
+                    self._user32 = ctypes.windll.user32
+                self._smooth_thread = threading.Thread(target=self._smooth_loop, daemon=True)
+                self._smooth_thread.start()
             except Exception as e:  # không có màn hình, thiếu thư viện...
                 print("[Mouse] không dùng được PyAutoGUI, chuyển sang dry-run:", e)
                 self.dry_run = True
 
+    @staticmethod
+    def _lerp_step(cur, target, alpha):
+        """Nội suy 1 bước EMA/Lerp hướng về target; khớp thẳng khi cách đích < 0.5 px."""
+        if cur is None:
+            return (float(target[0]), float(target[1]))
+        dx = target[0] - cur[0]
+        dy = target[1] - cur[1]
+        if abs(dx) < 0.5 and abs(dy) < 0.5:
+            return (float(target[0]), float(target[1]))
+        return (cur[0] + alpha * dx, cur[1] + alpha * dy)
+
+    def _smooth_loop(self):
+        dt = 1.0 / max(int(getattr(config, "MOUSE_SMOOTH_HZ", 120)), 30)
+        alpha = float(getattr(config, "MOUSE_LERP_ALPHA", 0.35))
+        while not self._stop_ev.is_set():
+            t0 = time.perf_counter()
+            pos = None
+            with self._lock:
+                target = self._target
+                if target is not None and not self._failsafe_hit:
+                    nxt = self._lerp_step(self._cur, target, alpha)
+                    self._cur = nxt
+                    cand = (int(round(nxt[0])), int(round(nxt[1])))
+                    if cand != self._last_pos:
+                        pos = cand
+            if pos is not None and self._pg is not None:
+                if config.FAILSAFE and pos not in self._pg.FAILSAFE_POINTS:
+                    try:
+                        self._pg.failSafeCheck()
+                    except Exception:
+                        with self._lock:
+                            self._failsafe_hit = True
+                            self._target = None
+                        pos = None
+                if pos is not None:
+                    try:
+                        if self._user32 is not None:
+                            self._user32.SetCursorPos(pos[0], pos[1])
+                        else:
+                            self._pg.moveTo(pos[0], pos[1])
+                        with self._lock:
+                            self._last_pos = pos
+                    except Exception:
+                        with self._lock:
+                            self._failsafe_hit = True
+                            self._target = None
+            elapsed = time.perf_counter() - t0
+            if elapsed < dt:
+                self._stop_ev.wait(dt - elapsed)
+
     def move(self, x, y):
-        pos = (int(round(x)), int(round(y)))
-        if pos == self._last_pos:
-            return
-        self._last_pos = pos
-        if self._pg:
-            self._pg.moveTo(pos[0], pos[1])
-        else:
-            self.log.append(("move", pos[0], pos[1]))
+        tpos = (int(round(x)), int(round(y)))
+        with self._lock:
+            if self._failsafe_hit:
+                self._failsafe_hit = False
+                raise self._pg.FailSafeException("FAILSAFE")
+            if tpos == self._last_target:
+                return
+            self._last_target = tpos
+            if self._pg is not None:
+                self._target = (float(x), float(y))
+                return
+            if tpos == self._last_pos:
+                return
+            self._last_pos = tpos
+            self.log.append(("move", tpos[0], tpos[1]))
+
+    def hold(self):
+        """Khóa vị trí con trỏ tại điểm hiện tại khi đang đóng băng (nháy mắt / mở miệng)."""
+        with self._lock:
+            if self._cur is not None:
+                self._target = self._cur
+                self._last_target = (int(round(self._cur[0])), int(round(self._cur[1])))
+
+    def reset_motion(self):
+        """Xóa đích/trạng thái nội suy cũ khi tạm dừng hoặc mất dấu khuôn mặt."""
+        with self._lock:
+            self._target = None
+            self._cur = None
+            self._last_pos = None
+            self._last_target = None
+            self._failsafe_hit = False
+
+    def stop(self):
+        self._stop_ev.set()
+        self.reset_motion()
 
     def do(self, ev):
         if self._pg:
@@ -83,7 +173,7 @@ class VisionWorker(threading.Thread):
         self._last_ev = ""
         self._last_ev_t = 0.0
         self._log_path = log_path
-        self.st = {"fps": 0.0, "ear_l": 0.0, "ear_r": 0.0, "mar": 0.0, "gesture": "idle",
+        self.st = {"fps": 0.0, "ear_l": 0.0, "ear_r": 0.0, "mar": 0.0, "yaw": 0.0, "pitch": 0.0, "gesture": "idle",
                    "last_event": "", "infer_ms": 0.0, "e2e_ms": 0.0, "face": False, "cam_ok": False, "error": ""}
 
     # ---------- API cho Flask ----------
@@ -93,7 +183,7 @@ class VisionWorker(threading.Thread):
             self.engine.reset()
             self._reset_filters()
             self._last_c = None
-            self.mouse._last_pos = None
+            self.mouse.reset_motion()
 
     def set_params(self, d):
         with self.lock:
@@ -143,6 +233,7 @@ class VisionWorker(threading.Thread):
 
     def stop(self):
         self._stop_ev.set()
+        self.mouse.stop()
 
     # ---------- nội bộ ----------
     def _reset_filters(self):
@@ -244,22 +335,31 @@ class VisionWorker(threading.Thread):
         self.params.update(upd)
         self._calib_msg = msg
 
-    def _draw(self, frame, px):
-        for eye_idx in (geometry.EYE_MP_RIGHT, geometry.EYE_MP_LEFT):
+    def _draw(self, frame, px, yaw=0.0, pitch=0.0, neutral_yaw=0.0, neutral_pitch=0.0,
+              left_closed=False, right_closed=False, mouth_open=False):
+        li, ri = geometry.user_eye_indices()
+        for eye_idx, is_closed in ((li, left_closed), (ri, right_closed)):
             pts = np.array([[int(px[i, 0]), int(px[i, 1])] for i in eye_idx], dtype=np.int32)
-            cv2.polylines(frame, [pts], isClosed=True, color=(0, 255, 0), thickness=1)
-            for k, i in enumerate(eye_idx):
-                color = (0, 255, 255) if k in (0, 3) else (0, 255, 0)
+            color = (0, 80, 255) if is_closed else (0, 255, 0)
+            thick = 2 if is_closed else 1
+            cv2.polylines(frame, [pts], isClosed=True, color=color, thickness=thick)
+            for i in eye_idx:
                 cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 2, color, -1)
-        for i in geometry.IRIS_IDX:
-            pt = (int(px[i, 0]), int(px[i, 1]))
-            if i in (468, 473):
-                cv2.circle(frame, pt, 3, (0, 0, 255), -1)
-                cv2.circle(frame, pt, 4, (255, 255, 255), 1)
-            else:
-                cv2.circle(frame, pt, 1, (255, 255, 0), -1)
+        m_pts = np.array([[int(px[i, 0]), int(px[i, 1])] for i in geometry.MOUTH], dtype=np.int32)
+        m_color = (0, 215, 255) if mouth_open else (255, 200, 0)
+        m_thick = 2 if mouth_open else 1
+        cv2.polylines(frame, [m_pts], isClosed=True, color=m_color, thickness=m_thick)
         for i in geometry.MOUTH:
-            cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 2, (255, 200, 0), -1)
+            cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 2, m_color, -1)
+        # Điểm đầu mũi (landmark 1) và mũi tên thể hiện góc xoay (yaw, pitch) so với góc trung tính
+        dyaw = yaw - neutral_yaw
+        dpitch = pitch - neutral_pitch
+        nose = (int(px[1, 0]), int(px[1, 1]))
+        tip = (int(nose[0] + np.clip(dyaw * 3.0, -70, 70)),
+               int(nose[1] + np.clip(dpitch * 3.0, -70, 70)))
+        cv2.arrowedLine(frame, nose, tip, (255, 220, 0), 2, tipLength=0.28)
+        cv2.circle(frame, nose, 4, (0, 255, 255), -1)
+        cv2.circle(frame, nose, 5, (0, 0, 0), 1)
 
     def _publish(self, frame):
         if self._stream_clients <= 0:
@@ -279,7 +379,7 @@ class VisionWorker(threading.Thread):
         if self._no_face_frames >= 5:
             self._reset_filters()
             self._last_c = None
-            self.mouse._last_pos = None
+            self.mouse.reset_motion()
         return None
 
     def _process(self, frame, res, now):
@@ -289,8 +389,6 @@ class VisionWorker(threading.Thread):
         if not lms or len(lms[0].landmark) < 478:
             return self._handle_no_face()
         px = np.array([[p.x * w, p.y * h, p.z * w] for p in lms[0].landmark])
-        if self._stream_clients > 0:
-            self._draw(frame, px)
         li, ri = geometry.user_eye_indices()
         ear_l = self.sm["ear_l"].push(geometry.ear(px, li))
         ear_r = self.sm["ear_r"].push(geometry.ear(px, ri))
@@ -304,10 +402,11 @@ class VisionWorker(threading.Thread):
         self._no_face_frames = 0
         yaw = self.sm["yaw"].push(pose[0])
         pitch = self.sm["pitch"].push(pose[1])
-        self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar)
+        self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar, yaw=yaw, pitch=pitch)
         events, status = [], "idle"
         with self.lock:
             p = dict(self.params)
+            tau_l, tau_r = self._eye_thresholds(p)
             active = self.active
             calibrating = self._calib is not None
             if calibrating:
@@ -315,10 +414,11 @@ class VisionWorker(threading.Thread):
                 status = "calibrating"
             elif active:
                 hx, hy = geometry.head_vec(yaw, pitch, p)
-                tau_l, tau_r = self._eye_thresholds(p)
                 pe = dict(p, ear_threshold_l=tau_l, ear_threshold_r=tau_r)
                 events, status, freeze = self.engine.update(now, ear_l, ear_r, mar, hy, pe)
-                if not freeze:
+                if freeze:
+                    self.mouse.hold()
+                else:
                     gx = float(np.clip(gx_s - self._gaze_neutral[0], -1.0, 1.0))
                     gy = float(np.clip(gy_s - self._gaze_neutral[1], -1.0, 1.0))
                     c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
@@ -330,21 +430,31 @@ class VisionWorker(threading.Thread):
                         self.mouse.move(self.oe_x.filter(x, now), self.oe_y.filter(y, now))
                     except Exception as e:  # FailSafeException khi con trỏ chạm góc màn hình
                         self.active = False
+                        self.mouse.reset_motion()
                         status = "failsafe"
                         print("[Mouse] dừng điều khiển:", type(e).__name__)
                 for ev in events:
                     if ev == "pause":
                         self.active = False
+                        self.mouse.reset_motion()
                         status = "paused"
                         continue
                     try:
                         self.mouse.do(ev)
                     except Exception as e:
                         self.active = False
+                        self.mouse.reset_motion()
                         status = "failsafe"
                         print("[Mouse] dừng điều khiển:", type(e).__name__)
             else:
                 status = "paused"
+        if self._stream_clients > 0:
+            self._draw(
+                frame, px, yaw=yaw, pitch=pitch,
+                neutral_yaw=p["neutral_yaw"], neutral_pitch=p["neutral_pitch"],
+                left_closed=(ear_l < tau_l), right_closed=(ear_r < tau_r),
+                mouth_open=(mar > p["mar_threshold"]),
+            )
         self.st["gesture"] = status
         if events:
             self._last_ev = events[-1]
@@ -410,6 +520,7 @@ class VisionWorker(threading.Thread):
                                  "%.1f" % e2e_ms, "%.3f" % out[0], "%.3f" % out[1], "%.3f" % out[2],
                                  out[3], "|".join(out[4])])
             self._publish(frame)
+        self.mouse.stop()
         if cap:
             cap.release()
         if logf:

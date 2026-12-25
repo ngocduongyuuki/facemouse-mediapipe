@@ -9,7 +9,7 @@ import config
 
 
 class OneEuro:
-    def __init__(self, mincutoff=1.0, beta=config.ONE_EURO_BETA, dcutoff=1.0):
+    def __init__(self, mincutoff=1.0, beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF):
         self.mincutoff, self.beta, self.dcutoff = mincutoff, beta, dcutoff
         self.reset()
 

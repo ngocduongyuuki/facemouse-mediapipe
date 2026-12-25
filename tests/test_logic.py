@@ -176,8 +176,15 @@ def test_physiological_blink_ignored():
 
 
 def test_pause_on_two_seconds_closed():
-    evs, _, _ = run([s(0.5, OPEN), s(2.3, BOTH), s(0.5, OPEN)])
-    assert names(evs) == ["pause"]
+    # Mắt mở hơi nhỏ / nhắm nông (0.17 >= 0.70 * 0.20 = 0.14) giữ 4.0 s -> KHÔNG tự tắt
+    evs_shallow, _, _ = run([s(0.5, OPEN), s(4.0, (0.17, 0.17, 0.1, 0.0)), s(0.5, OPEN)])
+    assert evs_shallow == [], evs_shallow
+    # Nhắm chặt 2 mắt 2.0 s (< 3.5 s) -> chưa pause
+    evs_short, _, _ = run([s(0.5, OPEN), s(2.0, BOTH), s(0.5, OPEN)])
+    assert evs_short == [], evs_short
+    # Nhắm chặt 2 mắt 3.8 s (>= 3.5 s) -> pause
+    evs, _, _ = run([s(0.5, OPEN), s(3.8, BOTH), s(0.5, OPEN)])
+    assert names(evs) == ["pause"], evs
 
 
 def test_too_short_or_too_long_wink_ignored():
@@ -501,9 +508,9 @@ def test_mouse_skips_duplicate_move():
 
 def test_gaze_normalizes_both_axes_and_weights_wider_eye():
     px = face_px()
-    # Dịch tâm mống mắt cả hai mắt xuống +3 px trong hốc mắt cao 12 px (half_h=6)
+    # Dịch tâm mống mắt cả hai mắt xuống +3.6 px trong hốc mắt cao 12 px (half_h=6) -> gy = 0.6 > 0.5 (với GAZE_GAIN=1.0)
     for _, _, _, _, iris in G.GAZE_EYES:
-        px[iris, 1] += 3.0
+        px[iris, 1] += 3.6
     _, gy = G.gaze(px)
     assert abs(gy) > 0.5, gy
     # Mắt trái (GAZE_EYES[0], iris 468) bị lệch ngang +6 px và nheo (0.10), mắt phải (473) nhìn thẳng (0.30)
@@ -539,6 +546,23 @@ def test_calibration_zeros_neutral_gaze():
         w._process(frame0.copy(), _R(_px_gaze_down(2.0)), t + k * DT)
     moves = [m for m in w.mouse.log if m[0] == "move"]
     assert moves and abs(moves[-1][2] - 540) < 60, moves[-1]
+
+
+def test_mouse_lerp_step_and_hold():
+    from vision import Mouse
+    cur = Mouse._lerp_step(None, (100.0, 50.0), 0.35)
+    assert cur == (100.0, 50.0)
+    nxt = Mouse._lerp_step((0.0, 0.0), (100.0, 50.0), 0.35)
+    assert abs(nxt[0] - 35.0) < 1e-9 and abs(nxt[1] - 17.5) < 1e-9
+    done = Mouse._lerp_step((99.7, 49.8), (100.0, 50.0), 0.35)
+    assert done == (100.0, 50.0)
+    m = Mouse(dry_run=True)
+    m._cur = (200.0, 300.0)
+    m._target = (500.0, 600.0)
+    m.hold()
+    assert m._target == (200.0, 300.0) and m._last_target == (200, 300)
+    m.reset_motion()
+    assert m._target is None and m._cur is None and m._last_pos is None and m._last_target is None
 
 
 if __name__ == "__main__":

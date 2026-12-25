@@ -6,265 +6,429 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
     :root {
-      --bg: #0b0f14;
-      --card: #151c26;
-      --border: #2c3a4f;
-      --text: #f8fafc;
-      --muted: #cbd5e1;
+      --bg: #0b1120;
+      --card: #111827;
+      --surface: #1e293b;
+      --border: #293548;
+      --border-soft: #1f2a3c;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
       --accent: #38bdf8;
-      --on: #16a34a;
-      --on-hover: #15803d;
-      --off: #dc2626;
-      --off-hover: #b91c1c;
-      --btn: #1e293b;
-      --btn-border: #475569;
-      --warn: #facc15;
+      --on: #10b981;
+      --on-hover: #059669;
+      --off: #ef4444;
+      --off-hover: #dc2626;
+      --warn: #fbbf24;
+      --danger: #f87171;
     }
     * { box-sizing: border-box; }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       margin: 0;
-      padding: 20px;
+      padding: 18px 22px;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
+      min-height: 100vh;
+    }
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
     }
     header {
-      max-width: 1320px;
-      margin: 0 auto 16px auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 2px solid var(--border);
-      padding-bottom: 10px;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
     }
     header h1 {
       margin: 0;
-      font-size: 24px;
+      font-size: 21px;
       font-weight: 700;
-      letter-spacing: 0.2px;
+      letter-spacing: 0.1px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--off);
+      flex-shrink: 0;
+    }
+    .dot.on {
+      background: var(--on);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
     }
     .grid {
-      max-width: 1320px;
-      margin: 0 auto;
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
+      grid-template-columns: 1.25fr 0.95fr;
       gap: 20px;
-      align-items: start;
+      align-items: stretch;
     }
-    @media (max-width: 900px) {
+    @media (max-width: 960px) {
       .grid { grid-template-columns: 1fr; }
     }
     .card {
       background: var(--card);
-      border: 2px solid var(--border);
-      border-radius: 14px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
       padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
     }
-    .video-wrap img {
+    .video-frame {
       width: 100%;
-      display: block;
-      background: #000;
-      border: 2px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #020617;
       aspect-ratio: 4 / 3;
+    }
+    .video-frame img {
+      width: 100%;
+      height: 100%;
+      display: block;
       object-fit: cover;
     }
     .metrics {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
-      margin: 14px 0;
     }
     .pill {
-      background: #0f172a;
-      border: 2px solid var(--border);
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 16px;
+      padding: 10px 14px;
+    }
+    .pill-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
       color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .pill b {
       display: block;
-      margin-top: 2px;
-      font-size: 22px;
+      margin-top: 3px;
+      font-size: 18px;
+      font-weight: 700;
       color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meters {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: rgba(30, 41, 59, 0.5);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 12px 14px;
     }
     .meter-row {
       display: block;
-      margin-top: 12px;
-      font-size: 17px;
-      font-weight: 600;
+      font-size: 14px;
     }
     .meter-head {
       display: flex;
       justify-content: space-between;
-      margin-bottom: 4px;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 5px;
     }
-    .meter-head b { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .meter-name { font-weight: 600; color: var(--text); }
+    .meter-val {
+      font-variant-numeric: tabular-nums;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .meter-val b { color: var(--accent); font-weight: 700; }
+    .meter-th { color: var(--muted); font-weight: 400; font-size: 13px; }
     meter {
       width: 100%;
-      height: 18px;
-      border-radius: 6px;
+      height: 10px;
+      border-radius: 999px;
+      display: block;
+    }
+    .diff-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--muted);
+      padding: 4px 0 6px 0;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .diff-row b {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      font-size: 14px;
     }
     #err {
-      margin-top: 12px;
-      font-size: 17px;
-      font-weight: 700;
-      color: #fca5a5;
-      min-height: 22px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--danger);
+      min-height: 18px;
+    }
+    #err:empty { display: none; }
+
+    /* Cột phải */
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
     button, select, input[type=text] {
       width: 100%;
-      font-size: 18px;
+      font-family: inherit;
+      font-size: 14px;
       font-weight: 600;
-      padding: 14px 16px;
-      margin: 6px 0;
+      padding: 11px 14px;
       border-radius: 10px;
-      border: 2px solid var(--btn-border);
-      background: var(--btn);
+      border: 1px solid var(--border);
+      background: var(--surface);
       color: var(--text);
-      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
     }
-    button:hover { filter: brightness(1.12); }
+    button { cursor: pointer; }
+    button:hover:not(:disabled) { border-color: #475569; background: #263449; }
+    button:disabled { opacity: 0.65; cursor: wait; }
     button:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 3px solid var(--accent);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
     button.big {
-      font-size: 24px;
-      padding: 20px 18px;
-      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 14px 16px;
       border: none;
-      margin-top: 0;
+      color: #fff;
     }
-    .on { background: var(--on); color: #fff; }
-    .on:hover { background: var(--on-hover); }
-    .off { background: var(--off); color: #fff; }
-    .off:hover { background: var(--off-hover); }
+    button.big.on { background: var(--on); }
+    button.big.on:hover:not(:disabled) { background: var(--on-hover); }
+    button.big.off { background: var(--off); }
+    button.big.off:hover:not(:disabled) { background: var(--off-hover); }
+    button.big .dot { background: #fff; box-shadow: none; }
     #cb {
       background: #0284c7;
-      border-color: #38bdf8;
+      border-color: #0ea5e9;
       color: #fff;
-      font-size: 20px;
-      padding: 16px;
+      font-size: 15px;
+      padding: 11px 14px;
     }
+    #cb:hover:not(:disabled) { background: #0369a1; border-color: #38bdf8; }
     #cal {
-      min-height: 28px;
-      margin: 8px 0 12px 0;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: #0f172a;
-      border: 1px solid var(--border);
-      font-size: 17px;
-      font-weight: 700;
+      min-height: 22px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.25);
+      font-size: 13px;
+      font-weight: 600;
       color: var(--warn);
     }
-    .sliders {
-      border-top: 2px solid var(--border);
-      border-bottom: 2px solid var(--border);
-      padding: 10px 0 14px 0;
-      margin: 10px 0 14px 0;
+    #cal:empty { display: none; }
+
+    .section {
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
     }
     .slider-row {
-      display: block;
-      margin-top: 12px;
-      font-size: 17px;
-      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 14px;
     }
     .slider-head {
       display: flex;
       justify-content: space-between;
-      margin-bottom: 4px;
+      align-items: center;
+      gap: 8px;
     }
-    .slider-head b { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .slider-head span { font-weight: 500; color: var(--text); }
+    .slider-head b {
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      min-width: 44px;
+      text-align: right;
+    }
     input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
       width: 100%;
-      height: 10px;
-      accent-color: var(--accent);
+      height: 5px;
+      border-radius: 999px;
+      background: #334155;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f172a;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0f172a;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
       cursor: pointer;
     }
     .profile-row {
       display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 10px;
+      grid-template-columns: 1fr 120px;
+      gap: 8px;
       align-items: center;
     }
-    .profile-row button { width: auto; min-width: 140px; }
-    input[type=text] { cursor: text; background: #0f172a; }
-    select { background: #0f172a; }
-    .section-title {
-      font-size: 18px;
-      font-weight: 700;
-      margin: 4px 0 6px 0;
-      color: var(--muted);
-    }
+    input[type=text] { background: #0f172a; cursor: text; }
+    select { background: #0f172a; cursor: pointer; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
-  </header>
-  <div class="grid">
-    <div class="card video-wrap">
-      <img src="/video_feed" alt="camera">
-      <div class="metrics">
-        <div class="pill">FPS<b id="fps">0</b></div>
-        <div class="pill">Suy luận (ms)<b id="inf">0</b></div>
-        <div class="pill">Cử chỉ<b id="ges">-</b></div>
-      </div>
-      <label class="meter-row">
-        <span class="meter-head"><span>EAR trái</span><span><b id="el">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_EAR: <span id="el_th">0.220</span></span></span></span>
-        <meter id="mel" min="0" max="0.5" low="0.22" optimum="0.45"></meter>
-      </label>
-      <label class="meter-row">
-        <span class="meter-head"><span>EAR phải</span><span><b id="er">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_EAR: <span id="er_th">0.220</span></span></span></span>
-        <meter id="mer" min="0" max="0.5" low="0.22" optimum="0.45"></meter>
-      </label>
-      <div style="margin-top:6px;font-size:15px;color:var(--muted)">|EAR_L - EAR_R|: <b id="ediff" style="color:var(--text);font-variant-numeric:tabular-nums">0.000</b></div>
-      <label class="meter-row">
-        <span class="meter-head"><span>MAR</span><span><b id="mr">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_MAR: <span id="mr_th">0.550</span></span></span></span>
-        <meter id="mmr" min="0" max="1" high="0.55" optimum="0.1"></meter>
-      </label>
-      <div id="err"></div>
-    </div>
+  <div class="shell">
+    <header>
+      <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
+      <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
+    </header>
 
-    <div class="card">
-      <button id="tg" class="big off">Điều khiển: TẮT (bấm để bật)</button>
-      <button id="cb">Hiệu chỉnh nhanh 10 giây</button>
-      <div id="cal"></div>
+    <div class="grid">
+      <!-- Cột trái: Video 4:3 đầy khung & thông số -->
+      <div class="card">
+        <div class="video-frame">
+          <img src="/video_feed" alt="camera">
+        </div>
 
-      <div class="sliders">
-        <label class="slider-row">
-          <span class="slider-head"><span>Độ nhạy</span><b id="v_s"></b></span>
-          <input type="range" id="s" min="0.5" max="3" step="0.05">
-        </label>
-        <label class="slider-row">
-          <span class="slider-head"><span>Độ làm mượt</span><b id="v_m"></b></span>
-          <input type="range" id="m" min="0" max="1" step="0.01">
-        </label>
-        <label class="slider-row">
-          <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e"></b></span>
-          <input type="range" id="e" min="0.10" max="0.40" step="0.005">
-        </label>
-        <label class="slider-row">
-          <span class="slider-head"><span>Thời gian giữ nháy (s)</span><b id="v_d"></b></span>
-          <input type="range" id="d" min="0.10" max="0.40" step="0.01">
-        </label>
-        <label class="slider-row">
-          <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a"></b></span>
-          <input type="range" id="a" min="0.30" max="0.90" step="0.01">
-        </label>
+        <div class="metrics">
+          <div class="pill"><span class="pill-label">FPS</span><b id="fps">0.0</b></div>
+          <div class="pill"><span class="pill-label">Suy luận (ms)</span><b id="inf">0.0</b></div>
+          <div class="pill"><span class="pill-label">Cử chỉ</span><b id="ges">-</b></div>
+          <div class="pill"><span class="pill-label">Góc đầu (Yaw / Pitch)</span><b id="hp">0.0° / 0.0°</b></div>
+        </div>
+
+        <div class="meters">
+          <label class="meter-row">
+            <span class="meter-head">
+              <span class="meter-name">EAR trái</span>
+              <span class="meter-val"><b id="el">0.000</b> <span class="meter-th">/ τ_EAR: <span id="el_th">0.180</span></span></span>
+            </span>
+            <meter id="mel" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
+          </label>
+          <label class="meter-row">
+            <span class="meter-head">
+              <span class="meter-name">EAR phải</span>
+              <span class="meter-val"><b id="er">0.000</b> <span class="meter-th">/ τ_EAR: <span id="er_th">0.180</span></span></span>
+            </span>
+            <meter id="mer" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
+          </label>
+          <div class="diff-row">
+            <span>Chênh lệch 2 mắt |EAR_L − EAR_R|</span>
+            <b id="ediff">0.000</b>
+          </div>
+          <label class="meter-row">
+            <span class="meter-head">
+              <span class="meter-name">MAR (Cuộn trang)</span>
+              <span class="meter-val"><b id="mr">0.000</b> <span class="meter-th">/ τ_MAR: <span id="mr_th">0.550</span></span></span>
+            </span>
+            <meter id="mmr" min="0" max="1" high="0.55" optimum="0.1"></meter>
+          </label>
+        </div>
+
+        <div id="err"></div>
       </div>
 
-      <div class="section-title">Hồ sơ người dùng</div>
-      <div class="profile-row">
-        <select id="pl"></select>
-        <button id="ld">Nạp hồ sơ</button>
-      </div>
-      <div class="profile-row">
-        <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
-        <button id="sv">Lưu CSDL</button>
+      <!-- Cột phải: Điều khiển, tham số & hồ sơ -->
+      <div class="card">
+        <div class="actions">
+          <button id="tg" class="big off"><span class="dot"></span><span id="tg_txt">Điều khiển: TẮT (bấm để bật)</span></button>
+          <button id="cb">Hiệu chỉnh nhanh 10 giây</button>
+          <div id="cal"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Cài đặt nhận diện & chuyển động</div>
+          <label class="slider-row">
+            <span class="slider-head"><span>Độ nhạy</span><b id="v_s">1.35</b></span>
+            <input type="range" id="s" min="0.5" max="3" step="0.05">
+          </label>
+          <label class="slider-row">
+            <span class="slider-head"><span>Độ làm mượt</span><b id="v_m">0.55</b></span>
+            <input type="range" id="m" min="0" max="1" step="0.01">
+          </label>
+          <label class="slider-row">
+            <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e">0.180</b></span>
+            <input type="range" id="e" min="0.10" max="0.40" step="0.005">
+          </label>
+          <label class="slider-row">
+            <span class="slider-head"><span>Thời gian giữ nháy (s)</span><b id="v_d">0.18</b></span>
+            <input type="range" id="d" min="0.10" max="0.40" step="0.01">
+          </label>
+          <label class="slider-row">
+            <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a">0.55</b></span>
+            <input type="range" id="a" min="0.30" max="0.90" step="0.01">
+          </label>
+        </div>
+
+        <div class="section">
+          <div class="section-title">Hồ sơ người dùng</div>
+          <div class="profile-row">
+            <select id="pl"></select>
+            <button id="ld">Nạp hồ sơ</button>
+          </div>
+          <div class="profile-row">
+            <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
+            <button id="sv">Lưu CSDL</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -284,19 +448,42 @@
       a: ['mar_th', 'mar_threshold', 2]
     };
     let active = false;
+    let stateVersion = 0;
+
+    function renderActive(on) {
+      active = Boolean(on);
+      $('tg').className = 'big ' + (active ? 'on' : 'off');
+      $('tg_txt').textContent = active ? 'Điều khiển: BẬT (bấm để tắt)' : 'Điều khiển: TẮT (bấm để bật)';
+      $('hdr_dot').className = 'dot' + (active ? ' on' : '');
+      $('hdr_txt').textContent = active ? 'Đang điều khiển' : 'Đang tạm dừng';
+    }
+
     for (const k in sl) {
       $(k).oninput = () => {
         $('v_' + k).textContent = (+$(k).value).toFixed(sl[k][2]);
-        post('/api/config', { [sl[k][0]]: +$(k).value });
+        post('/api/config', { [sl[k][0]]: +$(k).value }).catch(() => {});
       };
     }
-    $('tg').onclick = () => post('/api/toggle', { active: !active });
-    $('cb').onclick = () => post('/api/calibrate');
-    $('sv').onclick = () => post('/api/profiles', { name: $('pn').value }).then(loadProfiles);
+
+    $('tg').onclick = () => {
+      const target = !active;
+      const myVer = ++stateVersion;
+      $('tg').disabled = true;
+      post('/api/toggle', { active: target })
+        .then(res => {
+          if (myVer === stateVersion) renderActive(res.active);
+        })
+        .catch(() => {})
+        .finally(() => { $('tg').disabled = false; });
+    };
+
+    $('cb').onclick = () => post('/api/calibrate').catch(() => {});
+    $('sv').onclick = () => post('/api/profiles', { name: $('pn').value }).then(loadProfiles).catch(() => {});
     $('ld').onclick = () => {
       const o = $('pl').selectedOptions[0];
-      if (o) post('/api/config', JSON.parse(o.dataset.p));
+      if (o) post('/api/config', JSON.parse(o.dataset.p)).catch(() => {});
     };
+
     function loadProfiles() {
       fetch('/api/profiles').then(r => r.json()).then(l => {
         $('pl').innerHTML = '';
@@ -306,19 +493,20 @@
           o.dataset.p = JSON.stringify(p);
           $('pl').appendChild(o);
         });
-      });
+      }).catch(() => {});
     }
+
     let ticking = false;
     function tick() {
       if (ticking) return;
       ticking = true;
+      const reqVer = stateVersion;
       fetch('/api/status').then(r => r.json()).then(s => {
-        active = s.active;
-        $('tg').className = 'big ' + (active ? 'on' : 'off');
-        $('tg').textContent = 'Điều khiển: ' + (active ? 'BẬT (bấm để tạm dừng)' : 'TẮT (bấm để bật)');
+        if (reqVer === stateVersion) renderActive(s.active);
         $('fps').textContent = s.fps.toFixed(1);
         $('inf').textContent = s.infer_ms.toFixed(1);
         $('ges').textContent = s.last_event ? (s.gesture + ' (' + s.last_event + ')') : s.gesture;
+        $('hp').textContent = (s.yaw ?? 0).toFixed(1) + '° / ' + (s.pitch ?? 0).toFixed(1) + '°';
         const earThL = +(s.ear_threshold_l ?? s.params.ear_threshold);
         const earThR = +(s.ear_threshold_r ?? s.params.ear_threshold);
         const marTh = +s.params.mar_threshold;
@@ -334,7 +522,7 @@
         $('mer').low = earThR;
         $('ediff').textContent = Math.abs(s.ear_l - s.ear_r).toFixed(3);
         $('mr').textContent = s.mar.toFixed(3);
-        $('mr').style.color = s.mar > marTh ? '#facc15' : 'var(--accent)';
+        $('mr').style.color = s.mar > marTh ? '#fbbf24' : 'var(--accent)';
         $('mr_th').textContent = marTh.toFixed(3);
         $('mmr').value = s.mar;
         $('mmr').high = marTh;
