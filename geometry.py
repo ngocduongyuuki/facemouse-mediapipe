@@ -76,18 +76,36 @@ YAW_SIGN = -1.0   # chỉnh theo kết quả kiểm bằng ảnh tổng hợp (x
 PITCH_SIGN = 1.0
 
 
-def gaze(px):
-    """Độ lệch chuẩn hóa của tâm mống mắt so với hốc mắt, trung bình hai mắt, nhân GAZE_GAIN, giới hạn [-1, 1].
+def gaze(px, ear_weights=None):
+    """Độ lệch chuẩn hóa của tâm mống mắt theo cả chiều rộng và chiều cao thực của hốc mắt,
+    gộp trung bình có trọng số theo bình phương độ mở mắt (ưu tiên mắt mở rõ hơn).
+    ear_weights: tùy chọn (w_mp_right, w_mp_left) tương ứng với GAZE_EYES[0] (468) và GAZE_EYES[1] (473).
     gx > 0: nhìn sang phải trên ảnh đã lật gương; gy > 0: nhìn xuống."""
-    vals = []
-    for a, b, top, bot, iris in GAZE_EYES:
+    xs, ys, ws = [], [], []
+    for k, (a, b, top, bot, iris) in enumerate(GAZE_EYES):
         pa, pb = px[a, :2], px[b, :2]
         cx = (pa[0] + pb[0]) / 2.0
         cy = (px[top, 1] + px[bot, 1]) / 2.0
-        half = abs(pa[0] - pb[0]) / 2.0 + 1e-6
-        vals.append(((px[iris, 0] - cx) / half, (px[iris, 1] - cy) / half))
-    gx, gy = np.mean(vals, axis=0)
-    return (float(np.clip(gx * config.GAZE_GAIN, -1, 1)), float(np.clip(gy * config.GAZE_GAIN, -1, 1)))
+        half_w = float(np.linalg.norm(pa - pb)) / 2.0 + 1e-6
+        half_h_raw = abs(px[bot, 1] - px[top, 1]) / 2.0
+        half_h = max(half_h_raw, 0.18 * half_w) + 1e-6
+        nx = float(np.clip((px[iris, 0] - cx) / half_w, -1.5, 1.5))
+        ny = float(np.clip((px[iris, 1] - cy) / half_h, -1.5, 1.5))
+        if ear_weights is not None:
+            op = max(float(ear_weights[k]), 1e-3)
+        else:
+            op = max(half_h_raw / half_w, 1e-3)
+        xs.append(nx)
+        ys.append(ny)
+        ws.append(op * op)
+    w_sum = sum(ws) + 1e-12
+    gx = sum(x * w for x, w in zip(xs, ws)) / w_sum
+    gy = sum(y * w for y, w in zip(ys, ws)) / w_sum
+    y_scale = getattr(config, "GAZE_Y_SCALE", 1.0)
+    return (
+        float(np.clip(gx * config.GAZE_GAIN, -1.0, 1.0)),
+        float(np.clip(gy * config.GAZE_GAIN * y_scale, -1.0, 1.0)),
+    )
 
 
 def _safe_denom(v):

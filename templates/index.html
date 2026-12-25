@@ -214,16 +214,17 @@
         <div class="pill">Cử chỉ<b id="ges">-</b></div>
       </div>
       <label class="meter-row">
-        <span class="meter-head"><span>EAR trái</span><b id="el">0</b></span>
-        <meter id="mel" min="0" max="0.5"></meter>
+        <span class="meter-head"><span>EAR trái</span><span><b id="el">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_EAR: <span id="el_th">0.220</span></span></span></span>
+        <meter id="mel" min="0" max="0.5" low="0.22" optimum="0.45"></meter>
       </label>
       <label class="meter-row">
-        <span class="meter-head"><span>EAR phải</span><b id="er">0</b></span>
-        <meter id="mer" min="0" max="0.5"></meter>
+        <span class="meter-head"><span>EAR phải</span><span><b id="er">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_EAR: <span id="er_th">0.220</span></span></span></span>
+        <meter id="mer" min="0" max="0.5" low="0.22" optimum="0.45"></meter>
       </label>
+      <div style="margin-top:6px;font-size:15px;color:var(--muted)">|EAR_L - EAR_R|: <b id="ediff" style="color:var(--text);font-variant-numeric:tabular-nums">0.000</b></div>
       <label class="meter-row">
-        <span class="meter-head"><span>MAR</span><b id="mr">0</b></span>
-        <meter id="mmr" min="0" max="1"></meter>
+        <span class="meter-head"><span>MAR</span><span><b id="mr">0.000</b> <span style="color:var(--muted);font-weight:400">/ τ_MAR: <span id="mr_th">0.550</span></span></span></span>
+        <meter id="mmr" min="0" max="1" high="0.55" optimum="0.1"></meter>
       </label>
       <div id="err"></div>
     </div>
@@ -244,7 +245,11 @@
         </label>
         <label class="slider-row">
           <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e"></b></span>
-          <input type="range" id="e" min="0.10" max="0.35" step="0.01">
+          <input type="range" id="e" min="0.10" max="0.40" step="0.005">
+        </label>
+        <label class="slider-row">
+          <span class="slider-head"><span>Thời gian giữ nháy (s)</span><b id="v_d"></b></span>
+          <input type="range" id="d" min="0.10" max="0.40" step="0.01">
         </label>
         <label class="slider-row">
           <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a"></b></span>
@@ -272,15 +277,16 @@
       body: JSON.stringify(b || {})
     }).then(r => r.json());
     const sl = {
-      s: ['sensitivity', 'sensitivity'],
-      m: ['smoothing', 'smoothing_factor'],
-      e: ['ear_th', 'ear_threshold'],
-      a: ['mar_th', 'mar_threshold']
+      s: ['sensitivity', 'sensitivity', 2],
+      m: ['smoothing', 'smoothing_factor', 2],
+      e: ['ear_th', 'ear_threshold', 3],
+      d: ['dwell_time', 'dwell_time', 2],
+      a: ['mar_th', 'mar_threshold', 2]
     };
     let active = false;
     for (const k in sl) {
       $(k).oninput = () => {
-        $('v_' + k).textContent = $(k).value;
+        $('v_' + k).textContent = (+$(k).value).toFixed(sl[k][2]);
         post('/api/config', { [sl[k][0]]: +$(k).value });
       };
     }
@@ -302,7 +308,10 @@
         });
       });
     }
+    let ticking = false;
     function tick() {
+      if (ticking) return;
+      ticking = true;
       fetch('/api/status').then(r => r.json()).then(s => {
         active = s.active;
         $('tg').className = 'big ' + (active ? 'on' : 'off');
@@ -310,26 +319,39 @@
         $('fps').textContent = s.fps.toFixed(1);
         $('inf').textContent = s.infer_ms.toFixed(1);
         $('ges').textContent = s.last_event ? (s.gesture + ' (' + s.last_event + ')') : s.gesture;
+        const earThL = +(s.ear_threshold_l ?? s.params.ear_threshold);
+        const earThR = +(s.ear_threshold_r ?? s.params.ear_threshold);
+        const marTh = +s.params.mar_threshold;
         $('el').textContent = s.ear_l.toFixed(3);
+        $('el').style.color = s.ear_l < earThL ? '#f87171' : 'var(--accent)';
+        $('el_th').textContent = earThL.toFixed(3);
         $('mel').value = s.ear_l;
+        $('mel').low = earThL;
         $('er').textContent = s.ear_r.toFixed(3);
+        $('er').style.color = s.ear_r < earThR ? '#f87171' : 'var(--accent)';
+        $('er_th').textContent = earThR.toFixed(3);
         $('mer').value = s.ear_r;
+        $('mer').low = earThR;
+        $('ediff').textContent = Math.abs(s.ear_l - s.ear_r).toFixed(3);
         $('mr').textContent = s.mar.toFixed(3);
+        $('mr').style.color = s.mar > marTh ? '#facc15' : 'var(--accent)';
+        $('mr_th').textContent = marTh.toFixed(3);
         $('mmr').value = s.mar;
+        $('mmr').high = marTh;
         $('err').textContent = s.error || (s.cam_ok ? '' : 'Chưa mở được camera');
         for (const k in sl) {
-          if (document.activeElement !== $(k)) {
+          if (document.activeElement !== $(k) && s.params[sl[k][1]] !== undefined) {
             $(k).value = s.params[sl[k][1]];
-            $('v_' + k).textContent = (+s.params[sl[k][1]]).toFixed(2);
+            $('v_' + k).textContent = (+s.params[sl[k][1]]).toFixed(sl[k][2]);
           }
         }
         const c = s.calib;
         $('cal').textContent = c.running
           ? ('Bước ' + c.step + '/3: ' + c.text + ' (' + c.left.toFixed(1) + ' s)')
           : c.msg;
-      });
+      }).catch(() => {}).finally(() => { ticking = false; });
     }
-    setInterval(tick, 200);
+    setInterval(tick, 300);
     loadProfiles();
   </script>
 </body>

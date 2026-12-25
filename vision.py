@@ -20,6 +20,7 @@ class Mouse:
         self.dry_run = dry_run
         self.log = []
         self.size = (1920, 1080)
+        self._last_pos = None
         self._pg = None
         if not dry_run:
             try:
@@ -33,10 +34,14 @@ class Mouse:
                 self.dry_run = True
 
     def move(self, x, y):
+        pos = (int(round(x)), int(round(y)))
+        if pos == self._last_pos:
+            return
+        self._last_pos = pos
         if self._pg:
-            self._pg.moveTo(x, y)
+            self._pg.moveTo(pos[0], pos[1])
         else:
-            self.log.append(("move", int(x), int(y)))
+            self.log.append(("move", pos[0], pos[1]))
 
     def do(self, ev):
         if self._pg:
@@ -70,6 +75,9 @@ class VisionWorker(threading.Thread):
         self._calib_msg = ""
         self._reset_filters()
         self._last_c = None
+        self._ear_ratio = (1.0, 1.0)
+        self._gaze_neutral = (0.0, 0.0)
+        self._stream_clients = 0
         self._no_face_frames = 0
         self._on_events = None
         self._last_ev = ""
@@ -85,6 +93,7 @@ class VisionWorker(threading.Thread):
             self.engine.reset()
             self._reset_filters()
             self._last_c = None
+            self.mouse._last_pos = None
 
     def set_params(self, d):
         with self.lock:
@@ -96,9 +105,15 @@ class VisionWorker(threading.Thread):
         with self.lock:
             return dict(self.params)
 
+    def _eye_thresholds(self, p):
+        tau = float(p["ear_threshold"])
+        rl, rr = self._ear_ratio
+        return (float(np.clip(tau * rl, 0.08, 0.40)), float(np.clip(tau * rr, 0.08, 0.40)))
+
     def start_calibration(self):
         with self.lock:
-            self._calib = {"t0": time.perf_counter(), "neutral": [], "mar0": [], "ear": [], "ear_close": [], "mar": []}
+            self._calib = {"t0": time.perf_counter(), "neutral": [], "gaze0": [], "mar0": [],
+                           "ear": [], "ear_l": [], "ear_r": [], "ear_close": [], "mar": []}
             self._calib_msg = ""
             self.active = False
 
@@ -107,8 +122,19 @@ class VisionWorker(threading.Thread):
             s = dict(self.st)
             s["active"] = self.active
             s["params"] = dict(self.params)
+            tau_l, tau_r = self._eye_thresholds(self.params)
+            s["ear_threshold_l"] = tau_l
+            s["ear_threshold_r"] = tau_r
             s["calib"] = self._calib_info()
         return s
+
+    def stream_enter(self):
+        with self.lock:
+            self._stream_clients += 1
+
+    def stream_exit(self):
+        with self.lock:
+            self._stream_clients = max(0, self._stream_clients - 1)
 
     def wait_jpeg(self, last_id, timeout=1.0):
         with self.cond:
@@ -120,9 +146,11 @@ class VisionWorker(threading.Thread):
 
     # ---------- nội bộ ----------
     def _reset_filters(self):
-        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar", "gx", "gy", "yaw", "pitch")}
-        self.oe_x = OneEuro(beta=config.ONE_EURO_BETA)
-        self.oe_y = OneEuro(beta=config.ONE_EURO_BETA)
+        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar", "yaw", "pitch")}
+        self.sm["gx"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
+        self.sm["gy"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
+        self.oe_x = OneEuro(beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
+        self.oe_y = OneEuro(beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
 
     def _open_cam(self):
         cap = cv2.VideoCapture(config.CAMERA_INDEX)
@@ -154,16 +182,19 @@ class VisionWorker(threading.Thread):
             step, text = 3, "Mở miệng vừa phải một lần"
         return {"running": True, "step": step, "text": text, "left": max(0.0, total - e), "msg": ""}
 
-    def _calib_feed(self, now, yaw, pitch, ear_l, ear_r, mar):
+    def _calib_feed(self, now, yaw, pitch, ear_l, ear_r, mar, gx=0.0, gy=0.0):
         c = self._calib
         e = now - c["t0"]
         n, eo, ec = config.CALIB_NEUTRAL_S, config.CALIB_EAR_OPEN_S, config.CALIB_EAR_CLOSE_S
         total = n + eo + ec + config.CALIB_MAR_S
         if e < n:
             c["neutral"].append((yaw, pitch))
+            c["gaze0"].append((gx, gy))
             c["mar0"].append(mar)
         elif e < n + eo:
             c["ear"].append((ear_l + ear_r) / 2.0)
+            c["ear_l"].append(ear_l)
+            c["ear_r"].append(ear_r)
         elif e < n + eo + ec:
             c["ear_close"].append(min(ear_l, ear_r))
         elif e < total:
@@ -177,14 +208,32 @@ class VisionWorker(threading.Thread):
             self._calib_msg = "Hiệu chỉnh thất bại: không thấy khuôn mặt đủ lâu. Hãy thử lại."
             return
         yaw0, pitch0 = np.mean(c["neutral"], axis=0)
+        if len(c.get("gaze0", [])) >= 5:
+            self._gaze_neutral = tuple(float(v) for v in np.mean(c["gaze0"], axis=0))
         ear_open = float(np.mean(c["ear"]))
-        upd = {"neutral_yaw": float(yaw0), "neutral_pitch": float(pitch0),
-               "ear_threshold": config.TAU_EAR_FACTOR * ear_open}
-        msg = "Xong: EAR_open=%.3f, tau_EAR=%.3f" % (ear_open, upd["ear_threshold"])
+        tau_ear = config.TAU_EAR_FACTOR * ear_open
+        msg = "Xong: EAR_open=%.3f" % ear_open
         if len(c.get("ear_close", [])) >= 5:
             ear_closed = float(np.percentile(c["ear_close"], 20))
-            if ear_open - ear_closed < 0.05 or ear_closed >= upd["ear_threshold"]:
-                msg += " (Cảnh báo: chênh lệch mở/nhắm mắt nhỏ: EAR_closed=%.3f)" % ear_closed
+            msg += ", EAR_closed=%.3f" % ear_closed
+            if ear_open - ear_closed < 0.05:
+                msg += ", tau_EAR=%.3f (Cảnh báo: chênh lệch mở/nhắm mắt nhỏ: EAR_closed=%.3f)" % (tau_ear, ear_closed)
+            elif tau_ear <= ear_closed + 0.01:
+                tau_ear = float(np.clip(ear_closed + 0.45 * (ear_open - ear_closed), 0.12, 0.35))
+                msg += ", tau_EAR=%.3f (đã tự chỉnh cho mắt nhỏ/kính)" % tau_ear
+            else:
+                msg += ", tau_EAR=%.3f" % tau_ear
+        else:
+            msg += ", tau_EAR=%.3f" % tau_ear
+        upd = {"neutral_yaw": float(yaw0), "neutral_pitch": float(pitch0),
+               "ear_threshold": tau_ear}
+        if ear_open > 1e-6 and len(c.get("ear_l", [])) >= 5 and len(c.get("ear_r", [])) >= 5:
+            el0, er0 = float(np.mean(c["ear_l"])), float(np.mean(c["ear_r"]))
+            self._ear_ratio = (float(np.clip(el0 / ear_open, 0.6, 1.4)),
+                               float(np.clip(er0 / ear_open, 0.6, 1.4)))
+            if abs(el0 - er0) >= 0.02:
+                tl, tr = self._eye_thresholds({"ear_threshold": tau_ear})
+                msg += " (riêng L=%.3f, R=%.3f)" % (tl, tr)
         if len(c["mar"]) >= 5 and len(c["mar0"]) >= 5:
             base, peak = float(np.median(c["mar0"])), float(np.max(c["mar"]))
             if peak - base > config.TAU_MAR_MIN_RISE:
@@ -196,11 +245,25 @@ class VisionWorker(threading.Thread):
         self._calib_msg = msg
 
     def _draw(self, frame, px):
-        idx = set(geometry.EYE_MP_RIGHT + geometry.EYE_MP_LEFT + geometry.MOUTH + geometry.IRIS_IDX)
-        for i in idx:
-            cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 1, (0, 255, 0), -1)
+        for eye_idx in (geometry.EYE_MP_RIGHT, geometry.EYE_MP_LEFT):
+            pts = np.array([[int(px[i, 0]), int(px[i, 1])] for i in eye_idx], dtype=np.int32)
+            cv2.polylines(frame, [pts], isClosed=True, color=(0, 255, 0), thickness=1)
+            for k, i in enumerate(eye_idx):
+                color = (0, 255, 255) if k in (0, 3) else (0, 255, 0)
+                cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 2, color, -1)
+        for i in geometry.IRIS_IDX:
+            pt = (int(px[i, 0]), int(px[i, 1]))
+            if i in (468, 473):
+                cv2.circle(frame, pt, 3, (0, 0, 255), -1)
+                cv2.circle(frame, pt, 4, (255, 255, 255), 1)
+            else:
+                cv2.circle(frame, pt, 1, (255, 255, 0), -1)
+        for i in geometry.MOUTH:
+            cv2.circle(frame, (int(px[i, 0]), int(px[i, 1])), 2, (255, 200, 0), -1)
 
     def _publish(self, frame):
+        if self._stream_clients <= 0:
+            return
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, config.JPEG_QUALITY])
         if ok:
             with self.cond:
@@ -216,6 +279,7 @@ class VisionWorker(threading.Thread):
         if self._no_face_frames >= 5:
             self._reset_filters()
             self._last_c = None
+            self.mouse._last_pos = None
         return None
 
     def _process(self, frame, res, now):
@@ -225,13 +289,15 @@ class VisionWorker(threading.Thread):
         if not lms or len(lms[0].landmark) < 478:
             return self._handle_no_face()
         px = np.array([[p.x * w, p.y * h, p.z * w] for p in lms[0].landmark])
-        self._draw(frame, px)
+        if self._stream_clients > 0:
+            self._draw(frame, px)
         li, ri = geometry.user_eye_indices()
         ear_l = self.sm["ear_l"].push(geometry.ear(px, li))
         ear_r = self.sm["ear_r"].push(geometry.ear(px, ri))
         mar = self.sm["mar"].push(geometry.mar(px))
-        gx, gy = geometry.gaze(px)
-        gx, gy = self.sm["gx"].push(gx), self.sm["gy"].push(gy)
+        ew = (ear_l, ear_r) if config.USER_LEFT_IS_MP_RIGHT else (ear_r, ear_l)
+        gx_raw, gy_raw = geometry.gaze(px, ear_weights=ew)
+        gx_s, gy_s = self.sm["gx"].push(gx_raw), self.sm["gy"].push(gy_raw)
         pose = geometry.head_pose(px, w, h)
         if pose is None:
             return self._handle_no_face()
@@ -245,12 +311,16 @@ class VisionWorker(threading.Thread):
             active = self.active
             calibrating = self._calib is not None
             if calibrating:
-                self._calib_feed(now, yaw, pitch, ear_l, ear_r, mar)
+                self._calib_feed(now, yaw, pitch, ear_l, ear_r, mar, gx_s, gy_s)
                 status = "calibrating"
             elif active:
                 hx, hy = geometry.head_vec(yaw, pitch, p)
-                events, status, freeze = self.engine.update(now, ear_l, ear_r, mar, hy, p)
+                tau_l, tau_r = self._eye_thresholds(p)
+                pe = dict(p, ear_threshold_l=tau_l, ear_threshold_r=tau_r)
+                events, status, freeze = self.engine.update(now, ear_l, ear_r, mar, hy, pe)
                 if not freeze:
+                    gx = float(np.clip(gx_s - self._gaze_neutral[0], -1.0, 1.0))
+                    gy = float(np.clip(gy_s - self._gaze_neutral[1], -1.0, 1.0))
                     c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
                     if self._last_c is None or max(abs(c[0] - self._last_c[0]), abs(c[1] - self._last_c[1])) >= config.DEADZONE:
                         self._last_c = c

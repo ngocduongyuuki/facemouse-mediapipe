@@ -34,18 +34,32 @@ class GestureEngine:
 
     def update(self, t, ear_l, ear_r, mar, pitch_n, p):
         """p cần: ear_threshold, mar_threshold, dwell_time. Trả về (events, status, freeze)."""
-        tau, tau_m = p["ear_threshold"], p["mar_threshold"]
+        tau = p["ear_threshold"]
+        tau_l = p.get("ear_threshold_l", tau)
+        tau_r = p.get("ear_threshold_r", tau)
+        tau_m = p["mar_threshold"]
         dwell = p["dwell_time"]
         events = []
         status = "idle"
-        closed = {"L": ear_l < tau, "R": ear_r < tau}
-        other_ear = {"L": ear_r, "R": ear_l}
+        closed = {"L": ear_l < tau_l, "R": ear_r < tau_r}
+        rel = {"L": ear_l - tau_l, "R": ear_r - tau_r}
+        other_side = {"L": "R", "R": "L"}
 
         if self.pending_t is not None and not self.second_started and t - self.pending_t > config.DOUBLE_GAP_S:
             events.append("left_click")
             self.pending_t = None
 
-        if closed["L"] and closed["R"]:
+        both_closed = closed["L"] and closed["R"]
+        if both_closed:
+            for s in ("L", "R"):
+                o = other_side[s]
+                if (self.wink[s] is not None
+                        and rel[o] > -config.WINK_HOLD_OTHER_TOL
+                        and (rel[o] - rel[s]) >= config.WINK_DIFF_MIN):
+                    both_closed = False
+                    break
+
+        if both_closed:
             for s in ("L", "R"):
                 if self.wink[s] is not None:
                     self._abort(s, events)
@@ -61,7 +75,18 @@ class GestureEngine:
                 self.pause_sent = False
                 self.last_event_free = t
             for s in ("L", "R"):
-                is_wink = closed[s] and other_ear[s] > tau + config.WINK_OTHER_MARGIN
+                o = other_side[s]
+                diff = rel[o] - rel[s]
+                if self.wink[s] is None:
+                    is_wink = closed[s] and (
+                        rel[o] > config.WINK_OTHER_MARGIN
+                        or (rel[o] >= 0.0 and diff >= config.WINK_DIFF_MIN)
+                    )
+                else:
+                    eye_still_closed = rel[s] < config.WINK_RELEASE_HYST
+                    other_ok = (rel[o] >= -config.WINK_HOLD_OTHER_TOL
+                                and diff >= (config.WINK_DIFF_MIN * 0.5))
+                    is_wink = eye_still_closed and other_ok
                 if is_wink:
                     if self.wink[s] is None:
                         self.wink[s] = t
@@ -103,7 +128,8 @@ class GestureEngine:
                 self.last_event_free = t
             self.mouth_start = None
 
-        pre_wink = (ear_l < tau + config.PRE_WINK_FREEZE_MARGIN) or (ear_r < tau + config.PRE_WINK_FREEZE_MARGIN)
+        pre_wink = (config.PRE_WINK_FREEZE_MARGIN > 0.0
+                    and (rel["L"] < config.PRE_WINK_FREEZE_MARGIN or rel["R"] < config.PRE_WINK_FREEZE_MARGIN))
         freeze = (closed["L"] or closed["R"] or pre_wink or mar > tau_m
                   or (t - self.last_event_free) < config.FREEZE_AFTER_REOPEN_S)
         return events, status, freeze

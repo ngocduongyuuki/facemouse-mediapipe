@@ -27,14 +27,14 @@ FACE_MESH = dict(            # [BC]
 DEFAULTS = {                 # [BC]
     "neutral_yaw": 0.0,
     "neutral_pitch": 0.0,
-    "ear_threshold": 0.20,
+    "ear_threshold": 0.18,
     "mar_threshold": 0.55,
-    "sensitivity": 1.0,
-    "smoothing_factor": 0.70,
+    "sensitivity": 1.35,
+    "smoothing_factor": 0.50,
     "yaw_max": 18.0,
     "pitch_max": 14.0,
     "dwell_time": 0.18,
-    "gaze_alpha": 0.25,
+    "gaze_alpha": 0.70,
 }
 
 # ---- Hiệu chỉnh (mục 4.2 và 3.5) ----
@@ -48,41 +48,48 @@ TAU_MAR_MIN_RISE = 0.05      # [CHƯA XÁC NHẬN] nếu mở miệng tăng MAR 
 
 # ---- Cử chỉ (Bảng 3.1) ----
 WINK_OTHER_MARGIN = 0.02     # [BC] mắt kia phải > tau + margin (nới nhẹ để tránh nheo mắt kia làm trượt wink)
-WINK_MAX_S = 0.60            # [BC] nháy hợp lệ dwell_time - 0.60 s
+WINK_MAX_S = 0.75            # [BC] nháy hợp lệ dwell_time - 0.75 s (nới rộng khi nháy thật)
+WINK_DIFF_MIN = 0.04         # [CHƯA XÁC NHẬN] chênh lệch tối thiểu (other_ear - ear_wink) phân biệt nháy 1 mắt với chớp 2 mắt
+WINK_HOLD_OTHER_TOL = 0.02   # [CHƯA XÁC NHẬN] khi đang nháy, cho phép mắt kia nheo nhẹ xuống tới tau - 0.02 nếu vẫn rõ chênh lệch
+WINK_RELEASE_HYST = 0.01     # [CHƯA XÁC NHẬN] độ trễ nhả mí tránh cắt đứt nhịp nháy khi EAR dao động sát tau
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
 BOTH_CLOSED_IGNORE_S = 0.8   # [BC] nhắm 2 mắt < 0.8 s: bỏ qua
 PAUSE_HOLD_S = 2.0           # [BC] mục 3.5: nhắm 2 mắt 2 s để tạm dừng
 DOUBLE_CLICK_ENABLED = True  # [RS] False = click trái thực hiện ngay, không chờ nháy đúp
-FREEZE_AFTER_REOPEN_S = 0.15  # [CHƯA XÁC NHẬN] giữ con trỏ sau khi mở mắt/khép miệng (rà soát nêu cơ chế, chưa nêu số ms)
+FREEZE_AFTER_REOPEN_S = 0.05  # [CHƯA XÁC NHẬN] giữ con trỏ ngắn sau khi mở mắt/khép miệng (trước: 0.15 s gây khựng)
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
 SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
 SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn
-DEADZONE = 0.05              # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa
+DEADZONE = 0.005             # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa (~5-6 px)
 
 # ---- Ánh xạ con trỏ ----
-GAZE_GAIN = 1.8              # [CHƯA XÁC NHẬN] độ lệch mống mắt thô nhỏ, cần khuếch đại về [-1, 1]
-CURSOR_GAMMA = 1.35          # [CHƯA XÁC NHẬN] đường cong phi tuyến (>1 giúp vùng tâm mịn để bấm chi tiết nhỏ)
-PRE_WINK_FREEZE_MARGIN = 0.025  # [CHƯA XÁC NHẬN] khóa con trỏ sớm khi mắt bắt đầu khép gần ngưỡng click
+GAZE_GAIN = 2.4              # [CHƯA XÁC NHẬN] khuếch đại độ lệch mống mắt về [-1, 1] cho quét mắt nhạy
+GAZE_Y_SCALE = 0.75          # [CHƯA XÁC NHẬN] cân bằng độ nhạy trục dọc sau khi chuẩn hóa theo chiều cao hốc mắt
+CURSOR_GAMMA = 1.0           # [CHƯA XÁC NHẬN] tuyến tính để tránh cảm giác giựt/tăng tốc bất thường
+PRE_WINK_FREEZE_MARGIN = 0.0    # [CHƯA XÁC NHẬN] 0 = tắt khóa sớm tránh mắt mở nhỏ gây khựng con trỏ
 # Ảnh được lật gương trước khi suy luận. Giả định: mắt trái của NGƯỜI DÙNG là bộ điểm "mắt phải" (33...) của MediaPipe.
 USER_LEFT_IS_MP_RIGHT = True  # [CHƯA XÁC NHẬN] nếu nháy trái lại hiện ở ear_r, đổi thành False
 
 # ---- Bộ lọc ----
 SAVGOL_WINDOW = 5            # [BC]
 SAVGOL_POLY = 2              # [BC]
-ONE_EURO_BETA = 0.03         # [CHƯA XÁC NHẬN] hệ số tốc độ của bộ lọc 1€ (tinh chỉnh theo quy trình 2 bước của tác giả)
+SAVGOL_GAZE_WINDOW = 3       # [CHƯA XÁC NHẬN] cửa sổ ngắn riêng cho gx, gy để giảm trễ khi đảo mắt nhanh
+SAVGOL_GAZE_POLY = 1         # [CHƯA XÁC NHẬN] bậc 1 cho cửa sổ 3 khung của gaze
+ONE_EURO_BETA = 0.15         # [CHƯA XÁC NHẬN] hệ số tốc độ cao của bộ lọc 1€ (bám nhanh khi đảo mắt)
+ONE_EURO_DCUTOFF = 0.20      # [CHƯA XÁC NHẬN] tần số cắt đạo hàm êm khi nhìn yên một điểm (std_ratio ~0.43 < 0.50)
 
 
 def one_euro_mincutoff(smoothing_factor):
     """[CHƯA XÁC NHẬN] Quy đổi thanh trượt 'làm mượt' (0..1, Bảng 3.2) sang mincutoff (Hz)."""
-    return 0.03 + 0.8 * (1.0 - float(smoothing_factor))
+    return 0.15 + 1.0 * (1.0 - float(smoothing_factor))
 
 
 # ---- An toàn thao tác chuột ----
 FAILSAFE = True              # [RS] chạm góc màn hình sẽ dừng điều khiển (không tắt FAILSAFE)
 
 # ---- Luồng video ----
-JPEG_QUALITY = 70            # [CHƯA XÁC NHẬN]
+JPEG_QUALITY = 55            # [CHƯA XÁC NHẬN] hạ từ 70 -> 55 để luồng MJPEG nhẹ hơn, ít nghẽn trình duyệt
 
 # ---- Máy chủ ----
 HOST, PORT = "127.0.0.1", 5000    # [BC]

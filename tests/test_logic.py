@@ -368,6 +368,179 @@ def test_evaluate_gestures_classify():
     assert _classify(["left_click"], None)[0] == "fp"
 
 
+def test_wink_tolerates_slight_other_eye_squint():
+    p = dict(ear_threshold=0.22, mar_threshold=0.55, dwell_time=0.18)
+    # Bắt đầu nháy mắt trái rõ, giữa nhịp mắt phải nheo nhẹ xuống dưới tau+0.02 và chạm tau-0.015 (chênh lệch vẫn >= 0.04)
+    evs, _, _ = run([
+        s(0.3, (0.30, 0.30, 0.1, 0.0)),
+        s(0.15, (0.14, 0.25, 0.1, 0.0)),
+        s(0.15, (0.14, 0.23, 0.1, 0.0)),    # dưới tau + 0.02
+        s(0.10, (0.14, 0.205, 0.1, 0.0)),   # dưới tau (tau - 0.015) nhưng diff = 0.065 >= 0.04
+        s(0.8, (0.30, 0.30, 0.1, 0.0)),
+    ], params=p)
+    assert names(evs) == ["left_click"], evs
+    # Hai mắt cùng nhắm lệch nhau ít (< WINK_DIFF_MIN): coi là chớp mắt tự nhiên, không click
+    evs2, _, _ = run([
+        s(0.3, (0.30, 0.30, 0.1, 0.0)),
+        s(0.3, (0.14, 0.15, 0.1, 0.0)),
+        s(0.8, (0.30, 0.30, 0.1, 0.0)),
+    ], params=p)
+    assert evs2 == [], evs2
+
+
+def test_calibration_adapts_tau_ear_for_glasses_or_small_eyes():
+    from vision import VisionWorker
+
+    def _px_with_ear(target_ear, mouth_open=False):
+        px = face_px(mouth_open=mouth_open)
+        hgt = 15.0 * target_ear
+        offs = [(0, 0), (10, -hgt), (20, -hgt), (30, 0), (20, hgt), (10, hgt)]
+        for idx, p1 in ((G.EYE_MP_RIGHT, px[33, :2].copy()), (G.EYE_MP_LEFT, px[263, :2].copy() - np.array([30.0, 0.0]))):
+            for i, (dx, dy) in zip(idx, offs):
+                px[i, :2] = (p1[0] + dx, p1[1] + dy)
+        return px
+
+    w = VisionWorker(dry_run=True)
+    w.start_calibration()
+    w._calib["t0"] = 0.0
+    t, frame0 = 0.0, np.zeros((H, W, 3), np.uint8)
+    # EAR_open=0.28, EAR_closed=0.20 -> 0.65 * 0.28 = 0.182 < 0.20 -> phải tự nâng tau_EAR vào (0.20, 0.28)
+    seq = [(3.0, 0.28, False), (2.0, 0.28, False), (2.0, 0.20, False), (3.2, 0.28, True)]
+    for dur, ear_v, mo in seq:
+        for _ in range(int(dur / DT)):
+            w._process(frame0.copy(), _R(_px_with_ear(ear_v, mo)), t)
+            t += DT
+    assert w._calib is None
+    tau = w.get_params()["ear_threshold"]
+    assert 0.20 < tau < 0.28, (tau, w._calib_msg)
+    assert "EAR_closed=" in w._calib_msg and "đã tự chỉnh" in w._calib_msg, w._calib_msg
+
+
+def test_db_defaults_match_config():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "defaults.db")
+        db.init(path)
+        with db._conn(path) as c:
+            c.execute("INSERT INTO user_profiles (profile_name) VALUES ('d')")
+        c.close()
+        got = db.get_profile("d", path)
+        for k, v in config.DEFAULTS.items():
+            assert abs(got[k] - float(v)) < 1e-9, (k, got[k], v)
+
+
+def test_asymmetric_eyes_no_false_freeze_and_clicks():
+    p = dict(ear_threshold=0.18, ear_threshold_l=0.14, ear_threshold_r=0.19, mar_threshold=0.55, dwell_time=0.18)
+    # Mắt mở không đều (0.19, 0.25): không bị freeze
+    _, frz, _ = run([s(0.4, (0.19, 0.25, 0.1, 0.0))], params=p)
+    assert not any(frz), frz
+    # Nháy trái (0.11, 0.25) -> left_click
+    evs_l, _, _ = run([
+        s(0.3, (0.19, 0.25, 0.1, 0.0)),
+        s(0.3, (0.11, 0.25, 0.1, 0.0)),
+        s(0.8, (0.19, 0.25, 0.1, 0.0)),
+    ], params=p)
+    assert names(evs_l) == ["left_click"], evs_l
+    # Nháy phải (0.19, 0.14) -> right_click
+    evs_r, _, _ = run([
+        s(0.3, (0.19, 0.25, 0.1, 0.0)),
+        s(0.3, (0.19, 0.14, 0.1, 0.0)),
+        s(0.8, (0.19, 0.25, 0.1, 0.0)),
+    ], params=p)
+    assert names(evs_r) == ["right_click"], evs_r
+    # Chớp cả 2 mắt (0.11, 0.14) -> bỏ qua
+    evs_b, _, _ = run([
+        s(0.3, (0.19, 0.25, 0.1, 0.0)),
+        s(0.3, (0.11, 0.14, 0.1, 0.0)),
+        s(0.8, (0.19, 0.25, 0.1, 0.0)),
+    ], params=p)
+    assert evs_b == [], evs_b
+
+
+def test_calibration_computes_per_eye_thresholds_for_asymmetric_eyes():
+    from vision import VisionWorker
+
+    def _px_asym(ear_l_t, ear_r_t, mouth_open=False):
+        px = face_px(mouth_open=mouth_open)
+        for idx, p1, target_ear in (
+            (G.EYE_MP_RIGHT, px[33, :2].copy(), ear_l_t),
+            (G.EYE_MP_LEFT, px[263, :2].copy() - np.array([30.0, 0.0]), ear_r_t),
+        ):
+            hgt = 15.0 * target_ear
+            offs = [(0, 0), (10, -hgt), (20, -hgt), (30, 0), (20, hgt), (10, hgt)]
+            for i, (dx, dy) in zip(idx, offs):
+                px[i, :2] = (p1[0] + dx, p1[1] + dy)
+        return px
+
+    w = VisionWorker(dry_run=True)
+    w.start_calibration()
+    w._calib["t0"] = 0.0
+    t, frame0 = 0.0, np.zeros((H, W, 3), np.uint8)
+    seq = [(3.0, 0.19, 0.25, False), (2.0, 0.19, 0.25, False), (2.0, 0.11, 0.14, False), (3.2, 0.19, 0.25, True)]
+    for dur, el, er, mo in seq:
+        for _ in range(int(dur / DT)):
+            w._process(frame0.copy(), _R(_px_asym(el, er, mo)), t)
+            t += DT
+    assert w._calib is None
+    st = w.get_status()
+    assert st["ear_threshold_l"] < st["ear_threshold_r"], st
+    assert st["ear_threshold_l"] < 0.19 and st["ear_threshold_r"] < 0.25, st
+    w.set_active(True)
+    w._process(frame0.copy(), _R(_px_asym(0.19, 0.25)), t)
+    moves = [m for m in w.mouse.log if m[0] == "move"]
+    assert moves, "Mắt mở (0.19, 0.25) không được bị freeze"
+
+
+def test_mouse_skips_duplicate_move():
+    from vision import Mouse
+    m = Mouse(dry_run=True)
+    m.move(500.2, 400.1)
+    m.move(500.2, 400.1)
+    m.move(501.0, 400.1)
+    assert len(m.log) == 2 and m.log == [("move", 500, 400), ("move", 501, 400)], m.log
+
+
+def test_gaze_normalizes_both_axes_and_weights_wider_eye():
+    px = face_px()
+    # Dịch tâm mống mắt cả hai mắt xuống +3 px trong hốc mắt cao 12 px (half_h=6)
+    for _, _, _, _, iris in G.GAZE_EYES:
+        px[iris, 1] += 3.0
+    _, gy = G.gaze(px)
+    assert abs(gy) > 0.5, gy
+    # Mắt trái (GAZE_EYES[0], iris 468) bị lệch ngang +6 px và nheo (0.10), mắt phải (473) nhìn thẳng (0.30)
+    px2 = face_px()
+    px2[G.GAZE_EYES[0][4], 0] += 6.0
+    gx_eq, _ = G.gaze(px2, ear_weights=(0.30, 0.30))
+    gx_wt, _ = G.gaze(px2, ear_weights=(0.10, 0.30))
+    assert abs(gx_wt) < 0.5 * abs(gx_eq), (gx_eq, gx_wt)
+
+
+def test_calibration_zeros_neutral_gaze():
+    from vision import VisionWorker
+
+    def _px_gaze_down(dy=2.0, mouth_open=False):
+        px = face_px(mouth_open=mouth_open)
+        for _, _, _, _, iris in G.GAZE_EYES:
+            px[iris, 1] += dy
+        return px
+
+    w = VisionWorker(dry_run=True)
+    w.start_calibration()
+    w._calib["t0"] = 0.0
+    t, frame0 = 0.0, np.zeros((H, W, 3), np.uint8)
+    seq = [(3.0, False), (2.0, False), (2.0, False), (3.2, True)]
+    for dur, mo in seq:
+        for _ in range(int(dur / DT)):
+            w._process(frame0.copy(), _R(_px_gaze_down(2.0, mo)), t)
+            t += DT
+    assert w._calib is None
+    assert w._gaze_neutral[1] > 0.2, w._gaze_neutral
+    w.set_active(True)
+    for k in range(10):
+        w._process(frame0.copy(), _R(_px_gaze_down(2.0)), t + k * DT)
+    moves = [m for m in w.mouse.log if m[0] == "move"]
+    assert moves and abs(moves[-1][2] - 540) < 60, moves[-1]
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):
