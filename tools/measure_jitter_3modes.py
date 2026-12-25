@@ -1,7 +1,9 @@
 """Đo độ lệch chuẩn tọa độ X, Y con trỏ ở 1920x1080 khi giữ đầu cố định 10s cho 3 chế độ (Bảng 4.4):
 1. Thô (không lọc)
 2. Trung bình trượt (cửa sổ 5 khung)
-3. Bộ lọc kết hợp (Savitzky-Golay + OneEuro như hệ thống)
+3. Bộ lọc kết hợp CŨ (PnP 6 điểm + Savitzky-Golay + vùng chết cứng + 1€ trên pixel, trước 25/12/2026)
+4. Hệ MỚI (PnP 50 điểm cứng + 1€ trên góc đầu + vùng chết mềm có khóa dừng), đúng như vision.py hiện tại
+Cả 4 chế độ chạy song song trên CÙNG các khung hình nên so sánh công bằng.
 """
 import argparse
 from collections import deque
@@ -17,7 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 import geometry as G
-from filters import LastSavgol, OneEuro
+from filters import LastSavgol, OneEuro, SoftDeadzone2D
 
 
 def main():
@@ -43,11 +45,24 @@ def main():
     for _ in range(15):
         cap.read()
 
-    raw_xy, ma_xy, comb_xy = [], [], []
+    raw_xy, ma_xy, comb_xy, new_xy = [], [], [], []
     ma_buf_x, ma_buf_y = deque(maxlen=5), deque(maxlen=5)
-    sg_gx, sg_gy = LastSavgol(), LastSavgol()
-    oe_x = OneEuro(mincutoff=config.one_euro_mincutoff(p["smoothing_factor"]), beta=config.ONE_EURO_BETA)
-    oe_y = OneEuro(mincutoff=config.one_euro_mincutoff(p["smoothing_factor"]), beta=config.ONE_EURO_BETA)
+    sg_y, sg_p = LastSavgol(), LastSavgol()
+    mc = config.one_euro_mincutoff(p["smoothing_factor"])
+    oe_x = OneEuro(mincutoff=mc, beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
+    oe_y = OneEuro(mincutoff=mc, beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
+    last_c = None
+    # hệ mới
+    model = None
+    if config.HEAD_MODEL_FILE and os.path.exists(config.HEAD_MODEL_FILE):
+        model = np.load(config.HEAD_MODEL_FILE)
+        print("Dùng mô hình đầu đã hiệu chỉnh:", config.HEAD_MODEL_FILE)
+    boot = []
+    n_yaw = OneEuro(mincutoff=mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+    n_pitch = OneEuro(mincutoff=mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+    leash = SoftDeadzone2D(config.LEASH_RX, config.LEASH_RY, config.LEASH_LOCK_AFTER_S, config.LEASH_LOCK_GAIN,
+                           config.LEASH_UNLOCK_S)
+    neutral_old = neutral_new = None   # lấy góc trung tính = trung vị 1 s đầu cho từng hệ
 
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < args.seconds:
@@ -65,14 +80,30 @@ def main():
             continue
         px = np.array([[lm.x * config.FRAME_W, lm.y * config.FRAME_H, lm.z * config.FRAME_W] for lm in lms[0].landmark])
         pose = G.head_pose(px, config.FRAME_W, config.FRAME_H)
-        if pose is None:
+        if model is None:
+            boot.append(px)
+            if len(boot) >= config.HEAD_MODEL_BOOT_FRAMES:
+                model = G.build_head_model(boot)
+                boot = []
             continue
-        hx, hy = G.head_vec(pose[0], pose[1], p)
-        gx, gy = G.gaze(px)
+        pose_new = G.head_pose_rigid(px, config.FRAME_W, config.FRAME_H, model)
+        if pose is None or pose_new is None:
+            continue
+        if neutral_old is None:
+            neutral_old, neutral_new, warm = [], [], now
+        if now - warm < 1.0:                                   # 1 s khởi động: lấy góc trung tính, chưa tính số liệu
+            neutral_old.append(pose)
+            neutral_new.append(pose_new)
+            continue
+        if isinstance(neutral_old, list):
+            neutral_old = np.median(neutral_old, axis=0)
+            neutral_new = np.median(neutral_new, axis=0)
+        po = dict(p, neutral_yaw=float(neutral_old[0]), neutral_pitch=float(neutral_old[1]))
+        pn = dict(p, neutral_yaw=float(neutral_new[0]), neutral_pitch=float(neutral_new[1]))
+        hx, hy = G.head_vec(pose[0], pose[1], po)
 
-        # 1. Thô
-        cx_r, cy_r = G.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
-        xr, yr = G.map_to_screen(cx_r, cy_r, p["sensitivity"], args.w, args.h)
+        # 1. Thô (PnP 6 điểm, không lọc)
+        xr, yr = G.map_to_screen(hx, hy, p["sensitivity"], args.w, args.h)
         raw_xy.append((xr, yr))
 
         # 2. Trung bình trượt (cửa sổ 5)
@@ -80,11 +111,17 @@ def main():
         ma_buf_y.append(yr)
         ma_xy.append((float(np.mean(ma_buf_x)), float(np.mean(ma_buf_y))))
 
-        # 3. Kết hợp (Savitzky-Golay + OneEuro)
-        sgx, sgy = sg_gx.push(gx), sg_gy.push(gy)
-        cx_c, cy_c = G.cursor_vec(hx, hy, sgx, sgy, p["gaze_alpha"])
-        xc, yc = G.map_to_screen(cx_c, cy_c, p["sensitivity"], args.w, args.h)
+        # 3. Hệ cũ: SG(5,2) trên góc + vùng chết cứng 0.015 + 1€ trên pixel
+        c = G.head_vec(sg_y.push(pose[0]), sg_p.push(pose[1]), po)
+        if last_c is None or max(abs(c[0] - last_c[0]), abs(c[1] - last_c[1])) >= 0.015:
+            last_c = c
+        xc, yc = G.map_to_screen(last_c[0], last_c[1], p["sensitivity"], args.w, args.h)
         comb_xy.append((oe_x.filter(xc, now), oe_y.filter(yc, now)))
+
+        # 4. Hệ mới: PnP 50 điểm cứng + 1€ trên góc + vùng chết mềm có khóa dừng
+        cn = G.head_vec(n_yaw.filter(pose_new[0], now), n_pitch.filter(pose_new[1], now), pn)
+        a = leash.update(cn[0], cn[1], now)
+        new_xy.append(tuple(round(v) for v in G.map_to_screen(a[0], a[1], p["sensitivity"], args.w, args.h)))
 
     cap.release()
     rows = []
@@ -92,14 +129,19 @@ def main():
     for key, label, arr in [
         ("raw", "Thô", raw_xy),
         ("moving_avg_w5", "Trung bình trượt (W=5)", ma_xy),
-        ("savgol_one_euro", "Bộ lọc kết hợp (SG+1€)", comb_xy),
+        ("old_savgol_one_euro", "Hệ cũ (SG+DZ cứng+1€ px)", comb_xy),
+        ("new_rigid_leash", "Hệ mới (PnP50+1€ góc+DZ mềm)", new_xy),
     ]:
         a = np.array(arr)
         sx = round(float(a[:, 0].std()), 2) if len(a) else 0.0
         sy = round(float(a[:, 1].std()), 2) if len(a) else 0.0
-        print(f"{label:28s}: std_X = {sx:.2f} px, std_Y = {sy:.2f} px")
-        rows.append({"mode": key, "label": label, "std_x_px": sx, "std_y_px": sy,
-                     "samples": len(raw_xy), "seconds": args.seconds, "width": args.w, "height": args.h})
+        moving = round(100.0 * float(np.mean(np.hypot(*np.diff(np.round(a), axis=0).T) >= 1)), 1) if len(a) > 1 else 0.0
+        max_step = round(float(np.hypot(*np.diff(a, axis=0).T).max()), 1) if len(a) > 1 else 0.0
+        print(f"{label:30s}: std_X = {sx:6.2f} px, std_Y = {sy:6.2f} px, khung con trỏ đổi chỗ = {moving:5.1f}%, "
+              f"bước lớn nhất = {max_step:6.1f} px")
+        rows.append({"mode": key, "label": label, "std_x_px": sx, "std_y_px": sy, "moving_frames_pct": moving,
+                     "max_step_px": max_step, "samples": len(raw_xy), "seconds": args.seconds,
+                     "width": args.w, "height": args.h})
 
     if args.out_json:
         os.makedirs(os.path.dirname(args.out_json) or ".", exist_ok=True)

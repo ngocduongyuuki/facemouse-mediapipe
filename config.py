@@ -5,6 +5,7 @@ Nhãn nguồn của từng tham số:
   [RS]  = đến từ phần rà soát đã kiểm chứng (tài liệu chính thức / sửa lỗi đã thống nhất).
   [CHƯA XÁC NHẬN] = tham số bắt buộc phải có để chạy nhưng báo cáo chưa quy định;
                     chỉ là giá trị khởi đầu, nhóm phải đo, chỉnh rồi ghi vào báo cáo.
+  [ĐO 25/12] = đã đo/mô phỏng trên webcam thật ngày 25/12/2026 (xem CHANGES.md mục 5).
 """
 
 # ---- Camera và tiền xử lý ----
@@ -63,7 +64,27 @@ FREEZE_AFTER_REOPEN_S = 0.05  # [CHƯA XÁC NHẬN] giữ con trỏ ngắn sau k
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
 SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
 SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn
-DEADZONE = 0.015             # [CHƯA XÁC NHẬN] "vùng chết" khi di chuyển (Bảng 3.1), theo vector chuẩn hóa (~15-19 px)
+# "Vùng chết" khi di chuyển (Bảng 3.1). [ĐO 25/12] Đổi từ vùng chết CỨNG (DEADZONE=0.015: chờ lệch đủ rồi nhảy cả bước
+# ~20 px -> giật bậc thang) sang vùng chết MỀM hình elip (filters.SoftDeadzone2D), đơn vị = vector con trỏ chuẩn hóa C.
+# Trục dọc rộng hơn vì pitch nhiễu gấp ~2 lần yaw (đo trên webcam thật).
+LEASH_RX = 0.030             # [ĐO 25/12] ~39 px ngang ở 1920 px, sensitivity 1.35 (~0.5 độ lắc đầu tự nhiên)
+LEASH_RY = 0.050             # [ĐO 25/12] ~36 px dọc ở 1080 px, sensitivity 1.35
+LEASH_LOCK_AFTER_S = 0.35    # [ĐO 25/12] con trỏ đứng yên >= 0.35 s -> khóa dừng (nới vùng chết) để ghim vào mục tiêu
+LEASH_LOCK_GAIN = 1.8        # [ĐO 25/12] hệ số nới bán kính khi khóa dừng; 1.0 = tắt khóa dừng
+LEASH_UNLOCK_S = 0.20        # [ĐO 25/12] thời gian thu bán kính về 1x khi bắt đầu di chuyển
+
+# ---- Ước lượng tư thế đầu ----
+# "rigid": PnP SQPNP trên 50 điểm xương cứng + mô hình 3D cá nhân (geometry.head_pose_rigid). [ĐO 25/12] nhiễu
+#          giảm ~2.2 lần so với PnP 6 điểm và không còn cú nhảy 10-16 độ khi nháy mắt/há miệng.
+# "pnp6":  PnP 6 điểm như báo cáo mục 3.3.2 (giữ lại để so sánh và cho ảnh tổng hợp trong tests).
+HEAD_POSE_METHOD = "rigid"
+HEAD_MODEL_FILE = "head_model.npy"  # mô hình 3D cá nhân, ghi lại mỗi lần hiệu chỉnh; xóa file để dựng lại
+HEAD_MODEL_BOOT_FRAMES = 15  # chưa có file mô hình: gom 15 khung đầu tiên có mặt để dựng tạm (nên hiệu chỉnh lại)
+RIGID_POSE_SCALE = 1.7       # [ĐO 25/12] quy về thang độ của PnP 6 điểm (hồi quy yaw: 1/0.58) để yaw_max/độ nhạy giữ cảm giác cũ
+# Bộ lọc 1€ áp lên GÓC ĐẦU (độ), không phải lên pixel. Trước đây 1€ áp trên pixel với beta=0.03 nên nhiễu
+# (vài nghìn px/s) đẩy tần số cắt lên ~20 Hz -> bộ lọc gần như không lọc gì.
+POSE_ONE_EURO_BETA = 0.08    # [ĐO 25/12] đơn vị 1/(độ/s)
+POSE_ONE_EURO_DCUTOFF = 1.0  # [ĐO 25/12] Hz
 
 # ---- Ánh xạ con trỏ ----
 GAZE_GAIN = 1.0              # [CHƯA XÁC NHẬN] đặt 1.0 khi chạy thuần Head Pose (gaze_alpha=0.0)
@@ -78,8 +99,10 @@ SAVGOL_WINDOW = 5            # [BC]
 SAVGOL_POLY = 2              # [BC]
 SAVGOL_GAZE_WINDOW = 3       # [CHƯA XÁC NHẬN] cửa sổ ngắn riêng cho gx, gy để giảm trễ khi đảo mắt nhanh
 SAVGOL_GAZE_POLY = 1         # [CHƯA XÁC NHẬN] bậc 1 cho cửa sổ 3 khung của gaze
-ONE_EURO_BETA = 0.03         # [CHƯA XÁC NHẬN] hệ số tốc độ êm cho thuần Head Pose
-ONE_EURO_DCUTOFF = 0.5       # [CHƯA XÁC NHẬN] tần số cắt đạo hàm cân bằng cho Head Pose (std_ratio ~0.34 < 0.50)
+# 2 hằng số dưới là của 1€ trên PIXEL (hệ cũ). vision.py không còn dùng; chỉ tools/measure_jitter_3modes.py dùng
+# để tái hiện "Hệ cũ" khi so sánh. Hệ hiện tại dùng POSE_ONE_EURO_BETA / POSE_ONE_EURO_DCUTOFF ở trên.
+ONE_EURO_BETA = 0.03         # [CHƯA XÁC NHẬN] (hệ cũ)
+ONE_EURO_DCUTOFF = 0.5       # [CHƯA XÁC NHẬN] (hệ cũ)
 
 
 def one_euro_mincutoff(smoothing_factor):

@@ -28,7 +28,8 @@ PyAutoGUI `PAUSE=0` và giữ `FAILSAFE=True` (chạm góc màn hình sẽ tắt
 ## Việc nhóm cần xác nhận khi chạy thật (suy luận, chưa đo)
 1. Nháy mắt trái có hiện ở `EAR trái` không; nếu ngược, đổi `USER_LEFT_IS_MP_RIGHT`.
 2. Quay đầu sang phải thì con trỏ đi sang phải không; ngẩng/cúi đúng chiều không (dấu `YAW_SIGN`, `PITCH_SIGN` trong `geometry.py`; mới kiểm bằng ảnh tổng hợp).
-3. Chỉ số điểm mốc mắt/miệng, tọa độ mô hình 3D PnP, `GAZE_GAIN`, `DEADZONE`, `SCROLL_*`, công thức tau_MAR: nhìn lớp phủ xanh trên video và chỉnh.
+3. Chỉ số điểm mốc mắt/miệng, tọa độ mô hình 3D PnP, `GAZE_GAIN`, `LEASH_RX/LEASH_RY` (vùng chết mềm), `SCROLL_*`, công thức tau_MAR: nhìn lớp phủ xanh trên video và chỉnh.
 4. Thời gian nháy đúp được đo từ lúc lần nháy 1 kết thúc đến lúc lần nháy 2 bắt đầu (báo cáo chưa nêu rõ); click đơn vì vậy trễ thêm tối đa 0,5 s.
+5. Từ 25/12/2026 tư thế đầu dùng PnP 50 điểm cứng + mô hình 3D cá nhân (`head_model.npy`, dựng khi hiệu chỉnh). **Lần đầu chạy, hoặc khi đổi người dùng: hiệu chỉnh 10 giây rồi lưu hồ sơ.** Chi tiết xem `CHANGES.md` mục 5.
 
 Giao diện chỉ gồm chức năng báo cáo mô tả (mục 3.4b); phần trình bày để chỉnh sau.

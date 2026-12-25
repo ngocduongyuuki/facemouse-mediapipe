@@ -12,6 +12,8 @@ import geometry as G  # noqa: E402
 from filters import LastSavgol, OneEuro  # noqa: E402
 from gestures import GestureEngine  # noqa: E402
 
+config.HEAD_MODEL_FILE = None  # test không bao giờ đọc/ghi head_model.npy thật của người dùng
+
 W, H = 640, 480
 DT = 1 / 30.0
 P = dict(ear_threshold=0.20, mar_threshold=0.55, dwell_time=0.25)
@@ -244,7 +246,7 @@ class _L:
 
 class _R:
     def __init__(self, px):
-        self.multi_face_landmarks = [type("F", (), {"landmark": [_L(a / W, b / H, 0) for a, b, _ in px]})()]
+        self.multi_face_landmarks = [type("F", (), {"landmark": [_L(a / W, b / H, z / W) for a, b, z in px]})()]
 
 
 def _frame_run(worker, steps):
@@ -563,6 +565,175 @@ def test_mouse_lerp_step_and_hold():
     assert m._target == (200.0, 300.0) and m._last_target == (200, 300)
     m.reset_motion()
     assert m._target is None and m._cur is None and m._last_pos is None and m._last_target is None
+
+
+# ---------- tư thế đầu 50 điểm cứng + vùng chết mềm ----------
+def _rigid_model3d():
+    """Mô hình 3D tổng hợp cho RIGID_IDX: mặt cong, đầu mũi ở gốc và gần camera nhất."""
+    rng = np.random.default_rng(7)
+    pts = []
+    for i in G.RIGID_IDX:
+        if i == 1:
+            pts.append((0.0, 0.0, 0.0))
+            continue
+        x, y = rng.uniform(-70, 70), rng.uniform(-90, 40)
+        pts.append((x, y, 25.0 + 0.006 * x * x + 0.003 * y * y))
+    return np.array(pts)
+
+
+RIGID3D = _rigid_model3d()
+
+
+def face_px_full(yaw=0.0, pitch=0.0, noise=0.0, rng=None, **kw):
+    """face_px() + 50 điểm cứng chiếu từ RIGID3D (có cả z theo thang pixel như MediaPipe)."""
+    px = face_px(yaw, pitch, **kw)
+    a, b = np.radians(yaw), np.radians(pitch)
+    ry = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    rx = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
+    p3 = (rx @ ry @ RIGID3D.T).T + np.array([0, 0, 600.0])
+    f = float(W)
+    px[G.RIGID_IDX, 0] = f * p3[:, 0] / p3[:, 2] + W / 2
+    px[G.RIGID_IDX, 1] = f * p3[:, 1] / p3[:, 2] + H / 2
+    px[G.RIGID_IDX, 2] = (p3[:, 2] - 600.0) * f / 600.0
+    if noise > 0:
+        px[G.RIGID_IDX, :2] += rng.normal(0, noise, (len(G.RIGID_IDX), 2))
+    return px
+
+
+def test_rigid_pose_signs_and_scale():
+    m = G.build_head_model([face_px_full()])
+    assert m is not None and m.shape == (len(G.RIGID_IDX), 3)
+    for yaw in (-15, 12):
+        img = project(G.MODEL_3D, yaw_deg=yaw)
+        nose_dx = img[0, 0] - (img[2, 0] + img[3, 0]) / 2
+        gy, gp = G.head_pose_rigid(face_px_full(yaw=yaw), W, H, m)
+        assert np.sign(gy) == np.sign(nose_dx), (yaw, gy)               # cùng quy ước dấu với head_pose()
+        assert abs(abs(gy) - config.RIGID_POSE_SCALE * abs(yaw)) < 0.2 * config.RIGID_POSE_SCALE * abs(yaw), (yaw, gy)
+        assert abs(gp) < 2.0, gp
+    for pitch in (-10, 8):
+        gy, gp = G.head_pose_rigid(face_px_full(pitch=pitch), W, H, m)
+        gy6, gp6 = G.head_pose(face_px_full(pitch=pitch), W, H)
+        assert np.sign(gp) == np.sign(gp6), (pitch, gp, gp6)
+        assert abs(gy) < 2.0, gy
+
+
+def test_build_head_model_rejects_degenerate():
+    assert G.build_head_model([face_px()]) is None                      # ảnh tổng hợp 6 điểm: các điểm cứng trùng nhau
+    assert G.head_pose_rigid(face_px_full(), W, H, None) is None
+
+
+def test_soft_deadzone_still_and_continuous():
+    from filters import SoftDeadzone2D
+    s = SoftDeadzone2D(0.02, 0.04)
+    assert s.update(0.0, 0.0) == (0.0, 0.0)
+    rng = np.random.default_rng(1)
+    for _ in range(200):                                                 # dao động trong elip: đứng yên tuyệt đối
+        assert s.update(rng.uniform(-0.013, 0.013), rng.uniform(-0.027, 0.027)) == (0.0, 0.0)
+    a = s.update(0.10, 0.0)                                              # ra ngoài: chỉ đi phần vượt, không nhảy bậc
+    assert abs(a[0] - 0.08) < 1e-9 and a[1] == 0.0
+    prev = a[0]
+    for k in range(1, 20):                                               # di chuyển đều: điểm neo trượt đều theo
+        a = s.update(0.10 + 0.005 * k, 0.0)
+        assert abs((a[0] - prev) - 0.005) < 1e-9
+        prev = a[0]
+
+
+def test_soft_deadzone_sticky_lock_no_jump():
+    from filters import SoftDeadzone2D
+    s = SoftDeadzone2D(0.02, 0.02, lock_after_s=0.35, lock_gain=2.0, unlock_s=0.2)
+    t = 0.0
+    for _ in range(15):                                                  # đứng yên 0.5 s -> khóa dừng
+        s.update(0.0, 0.0, t)
+        t += DT
+    assert s.scale == 2.0
+    assert s.update(0.035, 0.0, t) == (0.0, 0.0)                         # lệch 0.035 (> 1x, < 2x): vẫn ghim chặt
+    t += DT
+    prev, steps = 0.0, []
+    for k in range(1, 30):                                               # bắt đầu đi đều: không có cú nhảy lớn
+        a = s.update(0.035 + 0.006 * k, 0.0, t)
+        t += DT
+        steps.append(a[0] - prev)
+        prev = a[0]
+    assert s.scale == 1.0                                                # đã thu bán kính về 1x
+    assert max(steps) < 0.006 + 0.04 * DT / 0.2 + 1e-9, max(steps)      # bước tối đa = tốc độ đi + tốc độ thu bán kính
+
+
+def _rigid_worker():
+    from vision import VisionWorker
+    old = config.HEAD_POSE_METHOD
+    config.HEAD_POSE_METHOD = "rigid"
+    w = VisionWorker(dry_run=True)
+    w.set_active(True)
+    return w, old
+
+
+def _run_full(w, n, t0, rng, noise=0.5, yaw_fn=lambda k: 0.0):
+    frame0 = np.zeros((H, W, 3), np.uint8)
+    t = t0
+    for k in range(n):
+        w._process(frame0.copy(), _R(face_px_full(yaw=yaw_fn(k), noise=noise, rng=rng)), t)
+        t += DT
+    return t
+
+
+def test_rigid_pipeline_still_head_does_not_jitter():
+    w, old = _rigid_worker()
+    try:
+        rng = np.random.default_rng(3)
+        t = _run_full(w, 45, 0.0, rng)                                   # 15 khung dựng mô hình + ổn định bộ lọc
+        assert w._head_model is not None
+        n0 = len(w.mouse.log)
+        _run_full(w, 150, t, rng)                                        # 5 s giữ yên, nhiễu điểm mốc 0.5 px
+        moves = [m for m in w.mouse.log[n0:] if m[0] == "move"]
+        assert len(moves) <= 2, moves                                    # (cũ: con trỏ đổi chỗ gần như mọi khung)
+    finally:
+        config.HEAD_POSE_METHOD = old
+
+
+def test_rigid_pipeline_follows_head_turn():
+    w, old = _rigid_worker()
+    try:
+        rng = np.random.default_rng(4)
+        t = _run_full(w, 45, 0.0, rng)
+        x0 = [m for m in w.mouse.log if m[0] == "move"][-1][1]
+        # project(): yaw âm = mũi sang PHẢI ảnh -> con trỏ phải sang phải. Quay 8 độ trong 0.4 s, dừng 0.1 s.
+        _run_full(w, 15, t, rng, yaw_fn=lambda k: -8.0 * min(1.0, (k + 1) / 12.0))
+        x1 = [m for m in w.mouse.log if m[0] == "move"][-1][1]
+        ideal = 0.5 * config.DEFAULTS["sensitivity"] * 1920 * 8.0 * config.RIGID_POSE_SCALE / config.DEFAULTS["yaw_max"]
+        assert x1 - x0 > 0.6 * min(ideal, 1919 - x0), (x0, x1, ideal)   # sau 0.5 s đã đi được > 60% quãng đường
+    finally:
+        config.HEAD_POSE_METHOD = old
+
+
+def test_calibration_builds_and_saves_head_model():
+    from vision import VisionWorker
+    old = config.HEAD_POSE_METHOD
+    config.HEAD_POSE_METHOD = "rigid"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "hm.npy")
+            w = VisionWorker(dry_run=True, head_model_path=path)
+            w.start_calibration()
+            w._calib["t0"] = 0.0
+            t, frame0 = 0.0, np.zeros((H, W, 3), np.uint8)
+            seq = [(3.0, dict(yaw=4.0)), (2.0, dict(yaw=4.0)), (2.0, dict(yaw=4.0, left_closed=True, right_closed=True)),
+                   (3.2, dict(yaw=4.0, mouth_open=True))]
+            for dur, kw in seq:
+                for _ in range(int(dur / DT)):
+                    w._process(frame0.copy(), _R(face_px_full(**kw)), t)
+                    t += DT
+            assert w._calib is None and "mô hình đầu" in w._calib_msg, w._calib_msg
+            assert os.path.exists(path)
+            w.set_active(True)                                             # giữ đúng tư thế lúc hiệu chỉnh -> con trỏ ở giữa
+            for _ in range(20):
+                w._process(frame0.copy(), _R(face_px_full(yaw=4.0)), t)
+                t += DT
+            mv = [m for m in w.mouse.log if m[0] == "move"][-1]
+            assert abs(mv[1] - 960) < 10 and abs(mv[2] - 540) < 10, mv
+            w2 = VisionWorker(dry_run=True, head_model_path=path)          # khởi động lại: nạp đúng mô hình đã lưu
+            assert w2._head_model is not None and np.allclose(w2._head_model, w._head_model)
+    finally:
+        config.HEAD_POSE_METHOD = old
 
 
 if __name__ == "__main__":

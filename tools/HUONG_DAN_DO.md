@@ -23,7 +23,7 @@ Giữ đầu cố định hoàn toàn nhìn thẳng vào tâm màn hình trong 1
 .\.venv\Scripts\python.exe tools\measure_jitter_3modes.py --seconds 10 --out-json tools\jitter_3modes.json --out-csv tools\jitter_3modes.csv
 ```
 
-Kết quả ghi nhận: **Độ lệch chuẩn X, Y (px)** cho 3 chế độ: Thô, Trung bình trượt (`W=5`), Bộ lọc kết hợp (`Savitzky-Golay + 1€`).
+Kết quả ghi nhận: **Độ lệch chuẩn X, Y (px)**, **% khung con trỏ đổi chỗ** và **bước nhảy lớn nhất** cho 4 chế độ chạy song song trên cùng khung hình: Thô, Trung bình trượt (`W=5`), Hệ cũ (`SG + vùng chết cứng + 1€ trên pixel`), Hệ mới (`PnP 50 điểm + 1€ trên góc + vùng chết mềm`). Nên hiệu chỉnh trên web trước để có `head_model.npy`.
 
 ---
 

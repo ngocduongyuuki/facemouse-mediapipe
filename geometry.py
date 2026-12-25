@@ -76,6 +76,61 @@ YAW_SIGN = -1.0   # chỉnh theo kết quả kiểm bằng ảnh tổng hợp (x
 PITCH_SIGN = 1.0
 
 
+# ---- Tư thế đầu ổn định: PnP trên ~50 điểm XƯƠNG CỨNG với mô hình 3D cá nhân ----
+# Chỉ lấy điểm trên trán, sống mũi, cánh mũi, gò má, thái dương. KHÔNG lấy mí mắt, khóe mắt, môi, cằm:
+# các điểm đó xê dịch khi nháy/há miệng và làm PnP 6 điểm nhảy 10-16 độ (đo 25/12/2026, xem CHANGES.md).
+RIGID_IDX = [10, 338, 297, 332, 284, 251, 21, 54, 103, 67, 109, 151, 9, 8, 168, 6, 197, 195, 5, 4, 1, 19, 94, 2,
+             98, 327, 129, 358, 234, 454, 93, 323, 127, 356, 116, 345, 117, 346, 50, 280, 36, 266, 142, 371,
+             209, 429, 48, 278, 115, 344]
+_NOSE_K = RIGID_IDX.index(1)
+
+
+def _backproject(px_rigid, w, h):
+    """Chiếu ngược điểm mốc ra 3D trong hệ camera (cùng ma trận nội f = w như head_pose_rigid):
+    X = (u - cx) * Z / f, Y = (v - cy) * Z / f, Z = f + z. Nhờ vậy PnP trên chính khung dựng mô hình cho R = I,
+    không bị lệch góc cố định 10-26 độ khi khuôn mặt nằm lệch tâm ảnh (lỗi khi dựng thẳng từ tọa độ ảnh)."""
+    f = float(w)
+    z = f + px_rigid[:, 2]
+    return np.stack([(px_rigid[:, 0] - w / 2.0) * z / f, (px_rigid[:, 1] - h / 2.0) * z / f, z], axis=1)
+
+
+def build_head_model(frames, w=None, h=None):
+    """Dựng mô hình 3D cá nhân từ các khung khuôn mặt nhìn thẳng (mỗi khung: mảng (478, 3) pixel, z = p.z * w).
+    Trả về mảng (len(RIGID_IDX), 3) gốc tại đầu mũi, hoặc None nếu dữ liệu không hợp lệ."""
+    w = config.FRAME_W if w is None else w
+    h = config.FRAME_H if h is None else h
+    pts = np.array([_backproject(np.asarray(f, dtype=np.float64)[RIGID_IDX], w, h) for f in frames])
+    if pts.ndim != 3 or len(pts) == 0:
+        return None
+    model = np.median(pts, axis=0)
+    model = model - model[_NOSE_K]
+    spread = np.ptp(model[:, :2], axis=0)
+    distinct = len(np.unique(np.round(model[:, :2], 1), axis=0))
+    if (not np.all(np.isfinite(model)) or spread.min() < 20.0            # khuôn mặt quá nhỏ
+            or distinct < 0.8 * len(RIGID_IDX)):                         # nhiều điểm trùng nhau: dữ liệu suy biến
+        return None
+    return model
+
+
+def head_pose_rigid(px, w, h, model):
+    """(yaw, pitch) theo độ, cùng quy ước dấu với head_pose(); None nếu PnP thất bại.
+    Dùng SOLVEPNP_SQPNP (nghiệm toàn cục, không cần đoán đầu) trên RIGID_IDX."""
+    if model is None:
+        return None
+    img = np.ascontiguousarray(px[RIGID_IDX, :2], dtype=np.float64)
+    f = float(w)
+    cam = np.array([[f, 0, w / 2.0], [0, f, h / 2.0], [0, 0, 1.0]])
+    try:
+        ok, rvec, _ = cv2.solvePnP(model, img, cam, None, flags=cv2.SOLVEPNP_SQPNP)
+    except cv2.error:
+        return None
+    if not ok:
+        return None
+    ang = cv2.RQDecomp3x3(cv2.Rodrigues(rvec)[0])[0]
+    s = config.RIGID_POSE_SCALE
+    return float(_wrap(ang[1])) * YAW_SIGN * s, float(_wrap(ang[0])) * PITCH_SIGN * s
+
+
 def gaze(px, ear_weights=None):
     """Độ lệch chuẩn hóa của tâm mống mắt theo cả chiều rộng và chiều cao thực của hốc mắt,
     gộp trung bình có trọng số theo bình phương độ mở mắt (ưu tiên mắt mở rõ hơn).

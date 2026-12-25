@@ -9,7 +9,7 @@ import numpy as np
 
 import config
 import geometry
-from filters import LastSavgol, OneEuro
+from filters import LastSavgol, OneEuro, SoftDeadzone2D
 from gestures import GestureEngine
 
 
@@ -148,8 +148,12 @@ class Mouse:
 
 
 class VisionWorker(threading.Thread):
-    def __init__(self, params=None, log_path=None, dry_run=False):
+    def __init__(self, params=None, log_path=None, dry_run=False, head_model_path="config"):
         super().__init__(daemon=True)
+        self._head_model_path = config.HEAD_MODEL_FILE if head_model_path == "config" else head_model_path
+        self._head_model = self._load_head_model()
+        self._boot = []
+        self._frame_wh = (config.FRAME_W, config.FRAME_H)
         self.lock = threading.Lock()
         self.cond = threading.Condition()
         self.params = dict(config.DEFAULTS)
@@ -202,7 +206,7 @@ class VisionWorker(threading.Thread):
 
     def start_calibration(self):
         with self.lock:
-            self._calib = {"t0": time.perf_counter(), "neutral": [], "gaze0": [], "mar0": [],
+            self._calib = {"t0": time.perf_counter(), "neutral": [], "gaze0": [], "mar0": [], "pose_px": [],
                            "ear": [], "ear_l": [], "ear_r": [], "ear_close": [], "mar": []}
             self._calib_msg = ""
             self.active = False
@@ -237,11 +241,55 @@ class VisionWorker(threading.Thread):
 
     # ---------- nội bộ ----------
     def _reset_filters(self):
-        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar", "yaw", "pitch")}
+        self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar")}
         self.sm["gx"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
         self.sm["gy"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
-        self.oe_x = OneEuro(beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
-        self.oe_y = OneEuro(beta=config.ONE_EURO_BETA, dcutoff=config.ONE_EURO_DCUTOFF)
+        self._reset_pose_filters()
+
+    def _reset_pose_filters(self):
+        # 1€ trên góc đầu (độ). Savitzky-Golay (5, bậc 2) điểm cuối trước đây gần như không giảm nhiễu
+        # (hệ số khuếch đại nhiễu 0.89) nên đã bỏ cho yaw/pitch.
+        self.oe_yaw = OneEuro(beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+        self.oe_pitch = OneEuro(beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+        self.leash = SoftDeadzone2D(config.LEASH_RX, config.LEASH_RY, config.LEASH_LOCK_AFTER_S,
+                                    config.LEASH_LOCK_GAIN, config.LEASH_UNLOCK_S)
+
+    # ---------- mô hình đầu 3D cá nhân ----------
+    def _load_head_model(self):
+        if config.HEAD_POSE_METHOD != "rigid" or not self._head_model_path:
+            return None
+        try:
+            m = np.load(self._head_model_path)
+            if m.shape == (len(geometry.RIGID_IDX), 3) and np.all(np.isfinite(m)):
+                return m
+        except (OSError, ValueError):
+            pass
+        return None
+
+    def _save_head_model(self, m):
+        if not self._head_model_path:
+            return
+        try:
+            np.save(self._head_model_path, m)
+        except OSError as e:
+            print("[Vision] không ghi được mô hình đầu:", e)
+
+    def _estimate_pose(self, px, w, h):
+        """Tư thế đầu theo config.HEAD_POSE_METHOD. Khi chưa có mô hình cá nhân: gom khung để dựng tạm,
+        trong lúc đó dùng PnP 6 điểm."""
+        if config.HEAD_POSE_METHOD == "rigid":
+            if self._head_model is None:
+                self._boot.append(px.copy())
+                if len(self._boot) >= config.HEAD_MODEL_BOOT_FRAMES:
+                    m = geometry.build_head_model(self._boot)
+                    self._boot = []
+                    if m is not None:
+                        self._head_model = m
+                        self._reset_pose_filters()   # đổi hệ quy chiếu góc: xóa trạng thái lọc cũ
+                        self._last_c = None
+            if self._head_model is not None:
+                return geometry.head_pose_rigid(px, w, h, self._head_model)
+        return geometry.head_pose(px, w, h)
 
     def _open_cam(self):
         cap = cv2.VideoCapture(config.CAMERA_INDEX)
@@ -273,13 +321,15 @@ class VisionWorker(threading.Thread):
             step, text = 3, "Mở miệng vừa phải một lần"
         return {"running": True, "step": step, "text": text, "left": max(0.0, total - e), "msg": ""}
 
-    def _calib_feed(self, now, yaw, pitch, ear_l, ear_r, mar, gx=0.0, gy=0.0):
+    def _calib_feed(self, now, yaw, pitch, ear_l, ear_r, mar, gx=0.0, gy=0.0, px=None):
         c = self._calib
         e = now - c["t0"]
         n, eo, ec = config.CALIB_NEUTRAL_S, config.CALIB_EAR_OPEN_S, config.CALIB_EAR_CLOSE_S
         total = n + eo + ec + config.CALIB_MAR_S
         if e < n:
             c["neutral"].append((yaw, pitch))
+            if px is not None:
+                c["pose_px"].append(px.copy())
             c["gaze0"].append((gx, gy))
             c["mar0"].append(mar)
         elif e < n + eo:
@@ -299,6 +349,19 @@ class VisionWorker(threading.Thread):
             self._calib_msg = "Hiệu chỉnh thất bại: không thấy khuôn mặt đủ lâu. Hãy thử lại."
             return
         yaw0, pitch0 = np.mean(c["neutral"], axis=0)
+        model_note = ""
+        if config.HEAD_POSE_METHOD == "rigid" and len(c.get("pose_px", [])) >= 10:
+            m = geometry.build_head_model(c["pose_px"])
+            if m is not None:
+                w, h = self._frame_wh
+                angs = [a for a in (geometry.head_pose_rigid(q, w, h, m) for q in c["pose_px"]) if a is not None]
+                if len(angs) >= 10:
+                    self._head_model = m
+                    self._save_head_model(m)
+                    self._reset_pose_filters()
+                    self._last_c = None
+                    yaw0, pitch0 = np.median(angs, axis=0)   # góc trung tính đo lại bằng chính mô hình mới
+                    model_note = ", đã dựng lại mô hình đầu 3D"
         if len(c.get("gaze0", [])) >= 5:
             self._gaze_neutral = tuple(float(v) for v in np.mean(c["gaze0"], axis=0))
         ear_open = float(np.mean(c["ear"]))
@@ -333,7 +396,7 @@ class VisionWorker(threading.Thread):
             else:
                 msg += ". Mở miệng chưa đủ rộng nên giữ nguyên ngưỡng MAR."
         self.params.update(upd)
-        self._calib_msg = msg
+        self._calib_msg = msg + model_note
 
     def _draw(self, frame, px, yaw=0.0, pitch=0.0, neutral_yaw=0.0, neutral_pitch=0.0,
               left_closed=False, right_closed=False, mouth_open=False):
@@ -385,6 +448,7 @@ class VisionWorker(threading.Thread):
     def _process(self, frame, res, now):
         """Trả về (ear_l, ear_r, mar, gesture, events)."""
         h, w = frame.shape[:2]
+        self._frame_wh = (w, h)
         lms = res.multi_face_landmarks
         if not lms or len(lms[0].landmark) < 478:
             return self._handle_no_face()
@@ -396,12 +460,15 @@ class VisionWorker(threading.Thread):
         ew = (ear_l, ear_r) if config.USER_LEFT_IS_MP_RIGHT else (ear_r, ear_l)
         gx_raw, gy_raw = geometry.gaze(px, ear_weights=ew)
         gx_s, gy_s = self.sm["gx"].push(gx_raw), self.sm["gy"].push(gy_raw)
-        pose = geometry.head_pose(px, w, h)
+        pose = self._estimate_pose(px, w, h)
         if pose is None:
             return self._handle_no_face()
         self._no_face_frames = 0
-        yaw = self.sm["yaw"].push(pose[0])
-        pitch = self.sm["pitch"].push(pose[1])
+        with self.lock:
+            mc = config.one_euro_mincutoff(self.params["smoothing_factor"])
+        self.oe_yaw.mincutoff = self.oe_pitch.mincutoff = mc
+        yaw = self.oe_yaw.filter(pose[0], now)
+        pitch = self.oe_pitch.filter(pose[1], now)
         self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar, yaw=yaw, pitch=pitch)
         events, status = [], "idle"
         with self.lock:
@@ -410,7 +477,7 @@ class VisionWorker(threading.Thread):
             active = self.active
             calibrating = self._calib is not None
             if calibrating:
-                self._calib_feed(now, yaw, pitch, ear_l, ear_r, mar, gx_s, gy_s)
+                self._calib_feed(now, yaw, pitch, ear_l, ear_r, mar, gx_s, gy_s, px=px)
                 status = "calibrating"
             elif active:
                 hx, hy = geometry.head_vec(yaw, pitch, p)
@@ -422,12 +489,12 @@ class VisionWorker(threading.Thread):
                     gx = float(np.clip(gx_s - self._gaze_neutral[0], -1.0, 1.0))
                     gy = float(np.clip(gy_s - self._gaze_neutral[1], -1.0, 1.0))
                     c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
-                    if self._last_c is None or max(abs(c[0] - self._last_c[0]), abs(c[1] - self._last_c[1])) >= config.DEADZONE:
-                        self._last_c = c
+                    if self._last_c is None:
+                        self.leash.reset()
+                    self._last_c = self.leash.update(c[0], c[1], now)   # vùng chết mềm + khóa dừng
                     x, y = geometry.map_to_screen(self._last_c[0], self._last_c[1], p["sensitivity"], *self.mouse.size)
-                    self.oe_x.mincutoff = self.oe_y.mincutoff = config.one_euro_mincutoff(p["smoothing_factor"])
                     try:
-                        self.mouse.move(self.oe_x.filter(x, now), self.oe_y.filter(y, now))
+                        self.mouse.move(x, y)
                     except Exception as e:  # FailSafeException khi con trỏ chạm góc màn hình
                         self.active = False
                         self.mouse.reset_motion()

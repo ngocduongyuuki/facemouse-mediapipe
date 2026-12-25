@@ -40,6 +40,50 @@ class OneEuro:
         return self._x
 
 
+class SoftDeadzone2D:
+    """Vùng chết mềm kiểu "dây xích" (leash) hình elip bán kính (rx, ry) quanh điểm neo.
+
+    - Điểm vào dao động BÊN TRONG elip: điểm neo đứng yên tuyệt đối -> con trỏ không rung.
+    - Điểm vào ra NGOÀI elip: điểm neo bị kéo theo, chỉ đi đúng phần vượt ra -> chuyển động liên tục,
+      không nhảy bậc như vùng chết cứng cũ (cũ: chờ lệch >= DEADZONE rồi nhảy cả bước ~20 px).
+    - Khóa dừng (sticky stop, tùy chọn): điểm neo đứng yên liên tục >= lock_after_s thì bán kính nới lên lock_gain lần
+    để ghim con trỏ vào mục tiêu (lúc nhìn 1 điểm / chuẩn bị nháy click). Khi bắt đầu đi, bán kính thu về 1x dần trong
+    unlock_s giây (không thu ngay, tránh giật bước).
+    """
+
+    def __init__(self, rx, ry, lock_after_s=None, lock_gain=1.0, unlock_s=0.2):
+        self.rx, self.ry = float(rx), float(ry)
+        self.lock_after_s, self.lock_gain, self.unlock_s = lock_after_s, float(lock_gain), max(float(unlock_s), 1e-3)
+        self.reset()
+
+    def reset(self):
+        self.a = None
+        self.scale = 1.0
+        self._still_since = None
+        self._t = None
+
+    def update(self, x, y, t=None):
+        if self.a is None:
+            self.a = (float(x), float(y))
+            self._still_since = self._t = t
+            return self.a
+        dt = 0.0 if (t is None or self._t is None) else max(0.0, t - self._t)
+        self._t = t
+        locking = self.lock_after_s is not None and t is not None and self.lock_gain > 1.0
+        if locking and self._still_since is not None and t - self._still_since >= self.lock_after_s:
+            self.scale = self.lock_gain                       # nới bán kính: không làm điểm neo dịch đi
+        dx, dy = x - self.a[0], y - self.a[1]
+        rx, ry = max(self.rx * self.scale, 1e-9), max(self.ry * self.scale, 1e-9)
+        d = math.hypot(dx / rx, dy / ry)        # khoảng cách chuẩn hóa theo elip (1.0 = đúng biên)
+        if d > 1.0:
+            k = (d - 1.0) / d
+            self.a = (self.a[0] + k * dx, self.a[1] + k * dy)
+            self._still_since = t
+            if locking and self.scale > 1.0:                  # đang đi: thu bán kính về 1x dần
+                self.scale = max(1.0, self.scale - (self.lock_gain - 1.0) * dt / self.unlock_s)
+        return self.a
+
+
 class LastSavgol:
     """Savitzky-Golay (window=5, poly=2) rồi lấy điểm CUỐI cửa sổ: không thêm độ trễ trung tâm cửa sổ."""
 
