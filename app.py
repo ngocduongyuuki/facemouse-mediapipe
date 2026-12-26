@@ -66,6 +66,18 @@ def create_app(worker, db_path=config.DB_FILE):
         db.save_profile(name, worker.get_params(), db_path)
         return jsonify(ok=True, name=name)
 
+    @app.route("/api/profiles/delete", methods=["POST", "DELETE"])
+    def delete_profile():
+        d = request.get_json(silent=True) or {}
+        name = (d.get("name") or request.args.get("name") or "").strip()
+        if not name:
+            return jsonify(ok=False, error="Thiếu tên hồ sơ"), 400
+        if name == "default":
+            return jsonify(ok=False, error="Không thể xóa hồ sơ mặc định 'default'"), 400
+        if not db.delete_profile(name, db_path):
+            return jsonify(ok=False, error="Không tìm thấy hồ sơ"), 404
+        return jsonify(ok=True, name=name)
+
     return app
 
 

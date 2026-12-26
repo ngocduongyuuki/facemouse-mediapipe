@@ -176,9 +176,11 @@ class VisionWorker(threading.Thread):
         self._on_events = None
         self._last_ev = ""
         self._last_ev_t = 0.0
+        self._ev_seq = 0
         self._log_path = log_path
         self.st = {"fps": 0.0, "ear_l": 0.0, "ear_r": 0.0, "mar": 0.0, "yaw": 0.0, "pitch": 0.0, "gesture": "idle",
-                   "last_event": "", "infer_ms": 0.0, "e2e_ms": 0.0, "face": False, "cam_ok": False, "error": ""}
+                   "last_event": "", "event_seq": 0, "pause_progress": 0.0,
+                   "infer_ms": 0.0, "e2e_ms": 0.0, "face": False, "cam_ok": False, "error": ""}
 
     # ---------- API cho Flask ----------
     def set_active(self, on):
@@ -188,6 +190,7 @@ class VisionWorker(threading.Thread):
             self._reset_filters()
             self._last_c = None
             self.mouse.reset_motion()
+            self.st["pause_progress"] = 0.0
 
     def set_params(self, d):
         with self.lock:
@@ -475,11 +478,13 @@ class VisionWorker(threading.Thread):
         self.engine.reset()
         self.st["face"] = False
         self.st["gesture"] = "no_face"
+        self.st["pause_progress"] = 0.0
         self._no_face_frames += 1
         if self._no_face_frames >= 5:
             self._reset_filters()
             self._last_c = None
             self.mouse.reset_motion()
+            self.st["pause_progress"] = 0.0
         return None
 
     def _process(self, frame, res, now):
@@ -574,9 +579,12 @@ class VisionWorker(threading.Thread):
                 mouth_open=(mar > p["mar_threshold"]),
             )
         self.st["gesture"] = status
+        self.st["pause_progress"] = round(float(self.engine.pause_progress), 3)
         if events:
             self._last_ev = events[-1]
             self._last_ev_t = now
+            self._ev_seq += 1
+            self.st["event_seq"] = self._ev_seq
             if self._on_events:
                 self._on_events(events)
         self.st["last_event"] = self._last_ev if (now - self._last_ev_t) < 1.2 else ""

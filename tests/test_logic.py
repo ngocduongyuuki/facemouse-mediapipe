@@ -791,6 +791,60 @@ def test_profile_save_and_load_all_params():
             assert abs(loaded[k] - v) < 1e-9, (k, loaded[k], v)
 
 
+def test_scroll_blocks_pause_until_mouth_closes_and_tracks_progress():
+    e = GestureEngine()
+    t = 0.0
+    evs = []
+    # Mở miệng + cúi đầu để cuộn -> khóa pause trong suốt lần há miệng này
+    for _ in range(int(round(0.6 / DT))):
+        ev, _, _ = e.update(t, 0.3, 0.3, 0.9, 0.5, P)
+        evs += ev
+        t += DT
+    assert e.has_scrolled_in_mouth_open is True
+    # Đưa đầu thẳng nhưng CHƯA ngậm miệng suốt 2.0 s -> KHÔNG được pause
+    for _ in range(int(round(2.0 / DT))):
+        ev, _, _ = e.update(t, 0.3, 0.3, 0.9, 0.0, P)
+        evs += ev
+        t += DT
+    assert "pause" not in evs and e.pause_progress == 0.0, (evs, e.pause_progress)
+    # Ngậm miệng -> reset cờ has_scrolled_in_mouth_open
+    e.update(t, 0.3, 0.3, 0.1, 0.0, P)
+    t += DT
+    assert e.has_scrolled_in_mouth_open is False
+    # Há miệng giữ thẳng 0.75 s -> pause_progress ở khoảng giữa (0.3..0.8)
+    for _ in range(int(round(0.75 / DT))):
+        e.update(t, 0.3, 0.3, 0.9, 0.0, P)
+        t += DT
+    assert 0.3 < e.pause_progress < 0.8, e.pause_progress
+    # Giữ tiếp thêm 1.0 s (tổng ~1.75 s) -> phát đúng 1 pause và reset progress
+    evs2 = []
+    for _ in range(int(round(1.0 / DT))):
+        ev, _, _ = e.update(t, 0.3, 0.3, 0.9, 0.0, P)
+        evs2 += ev
+        t += DT
+    assert evs2 == ["pause"] and e.pause_progress == 0.0, (evs2, e.pause_progress)
+
+
+def test_profile_delete_endpoint_and_protect_default():
+    from app import create_app
+    from vision import VisionWorker
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "del.db")
+        w = VisionWorker(dry_run=True)
+        c = create_app(w, path).test_client()
+        assert c.post("/api/profiles", json={"name": "default"}).get_json()["ok"]
+        assert c.post("/api/profiles", json={"name": "ngoc"}).get_json()["ok"]
+        # Không cho phép xóa default
+        assert c.post("/api/profiles/delete", json={"name": "default"}).status_code == 400
+        # Xóa thành công ngoc
+        r = c.post("/api/profiles/delete", json={"name": "ngoc"})
+        assert r.status_code == 200 and r.get_json()["ok"] is True
+        names_left = [p["profile_name"] for p in c.get("/api/profiles").get_json()]
+        assert names_left == ["default"], names_left
+        # Xóa lại không tồn tại (DELETE) -> 404
+        assert c.delete("/api/profiles/delete?name=ngoc").status_code == 404
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

@@ -23,6 +23,8 @@ class GestureEngine:
         self.mouth_start = None
         self.mouth_pause_start = None
         self.mouth_pause_sent = False
+        self.has_scrolled_in_mouth_open = False
+        self.pause_progress = 0.0
         self.last_scroll = -1e9
         self.last_event_free = -1e9  # thời điểm gần nhất mắt/miệng trở lại trạng thái bình thường
 
@@ -49,6 +51,8 @@ class GestureEngine:
             self.pause_sent = False
             self.mouth_pause_start = None
             self.mouth_pause_sent = False
+            self.has_scrolled_in_mouth_open = False
+            self.pause_progress = 0.0
         closed = {"L": ear_l < tau_l, "R": ear_r < tau_r}
         rel = {"L": ear_l - tau_l, "R": ear_r - tau_r}
         other_side = {"L": "R", "R": "L"}
@@ -131,9 +135,11 @@ class GestureEngine:
             if self.mouth_start is None:
                 self.mouth_start = t
             if abs(pitch_n) > config.SCROLL_DEADZONE:
-                # Đang ngẩng/cúi đầu để cuộn: tách biệt hoàn toàn với cử chỉ pause
+                # Đang ngẩng/cúi đầu để cuộn: khóa hẳn pause trong suốt lần há miệng này
+                self.has_scrolled_in_mouth_open = True
                 self.mouth_pause_start = None
                 self.mouth_pause_sent = False
+                self.pause_progress = 0.0
                 if t - self.mouth_start >= config.SCROLL_HOLD_S:
                     status = "scroll"
                     if t - self.last_scroll >= config.SCROLL_INTERVAL_S:
@@ -143,25 +149,31 @@ class GestureEngine:
                         elif pitch_n > config.SCROLL_DEADZONE:
                             events.append("scroll:-%d" % config.SCROLL_STEP)
                             self.last_scroll = t
-            elif ear_l > 0.01 and ear_r > 0.01:
+            elif not self.has_scrolled_in_mouth_open and ear_l > 0.01 and ear_r > 0.01:
                 # Há miệng rõ giữ thẳng đầu 1.5s -> Tạm dừng (100% không dùng tay)
                 if t - self.mouth_start >= config.SCROLL_HOLD_S:
                     status = "mouth_hold"
                 if self.mouth_pause_start is None:
                     self.mouth_pause_start = t
-                if t - self.mouth_pause_start >= config.MOUTH_PAUSE_HOLD_S and not self.mouth_pause_sent:
+                held = t - self.mouth_pause_start
+                if not self.mouth_pause_sent:
+                    self.pause_progress = min(1.0, max(0.0, held / config.MOUTH_PAUSE_HOLD_S))
+                if held >= config.MOUTH_PAUSE_HOLD_S and not self.mouth_pause_sent:
                     events.append("pause")
                     self.mouth_pause_sent = True
+                    self.pause_progress = 0.0
                     status = "pause_toggle"
             else:
                 self.mouth_pause_start = None
-                self.mouth_pause_sent = False
+                self.pause_progress = 0.0
         else:
             if self.mouth_start is not None:
                 self.last_event_free = t
             self.mouth_start = None
             self.mouth_pause_start = None
             self.mouth_pause_sent = False
+            self.has_scrolled_in_mouth_open = False
+            self.pause_progress = 0.0
 
         pre_wink = (config.PRE_WINK_FREEZE_MARGIN > 0.0
                     and (rel["L"] < config.PRE_WINK_FREEZE_MARGIN or rel["R"] < config.PRE_WINK_FREEZE_MARGIN))
@@ -171,16 +183,24 @@ class GestureEngine:
 
     def update_paused(self, t, ear_l, ear_r, mar, pitch_n, p):
         """Chế độ tạm dừng: chỉ lắng nghe cử chỉ há miệng giữ thẳng 1.5s để tiếp tục (100% hands-free)."""
-        if (ear_l <= 0.01 or ear_r <= 0.01
-                or mar <= p["mar_threshold"]
-                or abs(pitch_n) > config.SCROLL_DEADZONE):
+        if ear_l <= 0.01 or ear_r <= 0.01 or mar <= p["mar_threshold"]:
             self.mouth_pause_start = None
             self.mouth_pause_sent = False
+            self.has_scrolled_in_mouth_open = False
+            self.pause_progress = 0.0
+            return False
+        if abs(pitch_n) > config.SCROLL_DEADZONE:
+            self.mouth_pause_start = None
+            self.pause_progress = 0.0
             return False
         if self.mouth_pause_start is None:
             self.mouth_pause_start = t
-        if t - self.mouth_pause_start >= config.MOUTH_PAUSE_HOLD_S and not self.mouth_pause_sent:
+        held = t - self.mouth_pause_start
+        if not self.mouth_pause_sent:
+            self.pause_progress = min(1.0, max(0.0, held / config.MOUTH_PAUSE_HOLD_S))
+        if held >= config.MOUTH_PAUSE_HOLD_S and not self.mouth_pause_sent:
             self.mouth_pause_sent = True
+            self.pause_progress = 0.0
             return True
         return False
 

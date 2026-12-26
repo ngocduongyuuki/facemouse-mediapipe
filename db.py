@@ -45,3 +45,11 @@ def save_profile(name, params, path=config.DB_FILE):
             "ON CONFLICT(profile_name) DO UPDATE SET %s" % (", ".join(_COLS), ", ".join("?" * len(_COLS)), sets),
             [name] + vals,
         )
+
+
+def delete_profile(name, path=config.DB_FILE):
+    if name == "default":
+        return False
+    with closing(_conn(path)) as c, c:
+        cur = c.execute("DELETE FROM user_profiles WHERE profile_name = ?", (name,))
+        return cur.rowcount > 0

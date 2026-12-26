@@ -632,13 +632,104 @@
       border-bottom: 1px solid var(--border);
     }
     .diff-row b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; }
+
+    /* Thanh đếm ngược 1.5s, Toast góc camera, Nút âm thanh & Nút xóa hồ sơ */
+    .hdr-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-sub);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover:not(:disabled) {
+      border-color: #93C5FD;
+      background: #EFF6FF;
+      color: var(--accent);
+    }
+    .icon-btn.muted { color: var(--muted); opacity: 0.78; }
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      display: block;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .video-frame { position: relative; }
+    .cam-toast {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.84);
+      color: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.1px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+    }
+    .cam-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .pause-progress-wrap {
+      display: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: #E2E8F0;
+      overflow: hidden;
+    }
+    .pause-progress-wrap.active { display: block; }
+    .pause-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: #2563EB;
+      transition: width 0.08s linear;
+    }
+    #dl {
+      background: #FFFFFF;
+      border-color: #E2E8F0;
+      color: #64748B;
+    }
+    #dl:hover:not(:disabled) {
+      background: #FEF2F2;
+      border-color: #FCA5A5;
+      color: #DC2626;
+    }
   </style>
 </head>
 <body>
   <div class="shell">
     <header>
       <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
-      <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
+      <div class="hdr-right">
+        <button id="sound_btn" type="button" class="icon-btn" title="Bật/tắt âm thanh xác nhận" aria-label="Bật hoặc tắt âm thanh">
+          <svg id="ico_snd_on" viewBox="0 0 24 24" width="17" height="17"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="ico_snd_off" viewBox="0 0 24 24" width="17" height="17" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+        </button>
+        <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
+      </div>
     </header>
 
     <!-- Lưới chính 3 cột có thanh kéo giãn: Camera | Điều khiển & Hướng dẫn | Hồ sơ người dùng -->
@@ -647,6 +738,7 @@
       <div class="card camera-card">
         <div class="video-frame">
           <img src="/video_feed" alt="camera">
+          <div id="cam_toast" class="cam-toast" aria-live="polite"></div>
         </div>
         <div class="camera-foot">
           <div class="status-bar">
@@ -655,6 +747,9 @@
               <span id="st_txt">Sẵn sàng</span>
             </span>
             <span id="st_ev" class="status-ev"></span>
+          </div>
+          <div id="pause_bar_wrap" class="pause-progress-wrap" aria-label="Tiến độ tạm dừng / bật lại">
+            <div id="pause_bar" class="pause-progress-fill"></div>
           </div>
           <div id="err"></div>
         </div>
@@ -737,6 +832,7 @@
             <span class="profile-label">Chọn hồ sơ đã lưu</span>
             <select id="pl"></select>
             <button id="ld">Nạp hồ sơ</button>
+            <button id="dl" type="button">Xóa hồ sơ</button>
           </div>
           <div class="section">
             <span class="profile-label">Lưu cấu hình hiện tại</span>
@@ -836,9 +932,73 @@
     };
     let active = false;
     let stateVersion = 0;
+    let initializedActive = false;
+    let lastEventSeq = null;
+    let toastTimer = null;
+
+    // ---- Âm thanh xác nhận (Web Audio API) ----
+    const SOUND_KEY = 'facemouse_sound_v1';
+    let soundOn = true;
+    try {
+      const sv = localStorage.getItem(SOUND_KEY);
+      if (sv === '0') soundOn = false;
+    } catch (e) {}
+    let audioCtx = null;
+
+    function renderSoundBtn() {
+      $('sound_btn').classList.toggle('muted', !soundOn);
+      $('ico_snd_on').style.display = soundOn ? 'block' : 'none';
+      $('ico_snd_off').style.display = soundOn ? 'none' : 'block';
+      $('sound_btn').title = soundOn ? 'Âm thanh: BẬT (bấm để tắt)' : 'Âm thanh: TẮT (bấm để bật)';
+    }
+    renderSoundBtn();
+
+    $('sound_btn').onclick = () => {
+      soundOn = !soundOn;
+      renderSoundBtn();
+      try { localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); } catch (e) {}
+      if (soundOn) playBeep(active);
+    };
+
+    function playBeep(isActive) {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = isActive ? 660 : 440;
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.095);
+      } catch (e) {}
+    }
+
+    function showCamToast(text) {
+      if (!text) return;
+      const el = $('cam_toast');
+      el.textContent = text;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.classList.remove('show'); }, 400);
+    }
 
     function renderActive(on) {
-      active = Boolean(on);
+      const next = Boolean(on);
+      if (initializedActive && next !== active) {
+        playBeep(next);
+        showCamToast(next ? 'Đã bật lại' : 'Đã tạm dừng');
+      }
+      initializedActive = true;
+      active = next;
       $('tg').className = 'big ' + (active ? 'on' : 'off');
       $('tg_txt').textContent = active ? 'Tạm dừng điều khiển' : 'Bật điều khiển chuột';
       $('hdr_dot').className = 'dot' + (active ? ' on' : '');
@@ -958,6 +1118,32 @@
         .finally(() => { $('ld').disabled = false; });
     };
 
+    $('dl').onclick = () => {
+      const o = $('pl').selectedOptions[0];
+      if (!o || !o.dataset.p) {
+        showProfileMsg('Chưa có hồ sơ để xóa', true);
+        return;
+      }
+      const name = o.value || o.textContent;
+      if (name === 'default') {
+        showProfileMsg("Không thể xóa hồ sơ mặc định 'default'", true);
+        return;
+      }
+      if (!confirm("Bạn có chắc muốn xóa hồ sơ '" + name + "'?")) return;
+      $('dl').disabled = true;
+      post('/api/profiles/delete', { name })
+        .then(res => {
+          if (res && res.ok) {
+            loadProfiles();
+            showProfileMsg("Đã xóa hồ sơ '" + name + "'", false);
+          } else {
+            showProfileMsg((res && res.error) || 'Không xóa được hồ sơ', true);
+          }
+        })
+        .catch(() => showProfileMsg('Lỗi kết nối khi xóa hồ sơ', true))
+        .finally(() => { $('dl').disabled = false; });
+    };
+
     function loadProfiles(selectName) {
       fetch('/api/profiles').then(r => r.json()).then(l => {
         $('pl').innerHTML = '';
@@ -1062,8 +1248,26 @@
         const [tone, label] = friendlyStatus(s);
         $('st_dot').className = 'dot ' + tone;
         $('st_txt').textContent = label;
-        $('st_ev').textContent = friendlyEvent(s.last_event);
+        const evText = friendlyEvent(s.last_event);
+        $('st_ev').textContent = evText;
         $('err').textContent = s.error || (s.cam_ok ? '' : 'Chưa mở được camera');
+
+        // Thanh tiến độ há miệng giữ thẳng 1,5s để tạm dừng / bật lại
+        const pp = Math.max(0, Math.min(1, +(s.pause_progress ?? 0)));
+        if (pp > 0) {
+          $('pause_bar_wrap').classList.add('active');
+          $('pause_bar').style.width = (pp * 100).toFixed(1) + '%';
+        } else {
+          $('pause_bar_wrap').classList.remove('active');
+          $('pause_bar').style.width = '0%';
+        }
+
+        // Toast ngắn 0,4s trên khung camera khi có sự kiện mới
+        const evSeq = s.event_seq ?? 0;
+        if (lastEventSeq !== null && evSeq !== lastEventSeq && evText) {
+          showCamToast(evText);
+        }
+        lastEventSeq = evSeq;
 
         // Phần kỹ thuật (trong <details>)
         $('fps').textContent = s.fps.toFixed(1);
