@@ -807,7 +807,7 @@
               <span class="guide-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
               </span>
-              <div><strong>Tạm dừng / Bật lại</strong><span>Há miệng giữ 1,5 giây</span></div>
+              <div><strong>Tạm dừng / Bật lại</strong><span>Nhắm 2 mắt rồi há miệng, giữ 1 giây</span></div>
             </div>
             <div class="guide-item">
               <span class="guide-ico" aria-hidden="true">
@@ -1012,6 +1012,7 @@
       if (s.gesture === 'failsafe') return ['off', 'Đã dừng an toàn (chạm góc màn hình)'];
       if (!s.active) return ['idle', 'Đang tạm dừng'];
       if (s.gesture === 'scroll') return ['on', 'Đang cuộn trang'];
+      if (s.gesture === 'pause_hold') return ['warn', 'Giữ nhắm mắt + há miệng...'];
       if (s.gesture === 'mouth_hold') return ['warn', 'Giữ miệng để tạm dừng...'];
       if (s.gesture === 'wink_left' || s.gesture === 'wink_right') return ['on', 'Đang nhận nháy mắt'];
       return ['on', 'Đang điều khiển'];

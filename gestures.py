@@ -26,7 +26,14 @@ class GestureEngine:
         self.has_scrolled_in_mouth_open = False
         self.pause_progress = 0.0
         self.last_scroll = -1e9
+        self.last_left_t = None
         self.last_event_free = -1e9  # thời điểm gần nhất mắt/miệng trở lại trạng thái bình thường
+        self.min_ear = {"L": 9.0, "R": 9.0}
+        self.last_both_closed_t = -1e9
+        self.combo_eyes_t = None
+        self.combo_mouth_t = None
+        self.combo_start = None
+        self.combo_lock = False
 
     def _abort(self, side, events):
         self.wink[side] = None
@@ -72,6 +79,7 @@ class GestureEngine:
                     break
 
         if both_closed:
+            self.last_both_closed_t = t
             for s in ("L", "R"):
                 if self.wink[s] is not None:
                     self._abort(s, events)
@@ -110,9 +118,13 @@ class GestureEngine:
                 if is_wink:
                     if self.wink[s] is None:
                         self.wink[s] = t
-                        self.bad[s] = False
+                        self.bad[s] = (t - self.last_both_closed_t) < config.BLINK_TAIL_S
+                        self.min_ear[s] = 9.0
                         if s == "L" and self.pending_t is not None and t - self.pending_t <= config.DOUBLE_GAP_S:
                             self.second_started = True
+                    self.min_ear[s] = min(self.min_ear[s], ear_l if s == "L" else ear_r)
+                    if mar > tau_m:
+                        self.bad[s] = True
                     if t - self.wink[s] > config.WINK_MAX_S:
                         self.bad[s] = True
                     status = "wink_left" if s == "L" else "wink_right"
@@ -121,7 +133,9 @@ class GestureEngine:
                         self._abort(s, events)
                     else:
                         dur = t - self.wink[s]
-                        valid = (not self.bad[s]) and dwell <= dur <= config.WINK_MAX_S
+                        tau_s = tau_l if s == "L" else tau_r
+                        deep = self.min_ear[s] < tau_s * config.WINK_DEEP_FACTOR
+                        valid = (not self.bad[s]) and deep and dwell <= dur <= config.WINK_MAX_S
                         self.wink[s] = None
                         self.bad[s] = False
                         self.last_event_free = t
@@ -129,7 +143,7 @@ class GestureEngine:
                             if valid:
                                 events.append("right_click")
                         else:
-                            self._left_release(valid, t, events)
+                            self._left_release(valid, t, events, t - dur)
 
         if mar > tau_m and not both_closed:
             if self.mouth_start is None:
@@ -149,7 +163,8 @@ class GestureEngine:
                         elif pitch_n > config.SCROLL_DEADZONE:
                             events.append("scroll:-%d" % config.SCROLL_STEP)
                             self.last_scroll = t
-            elif not self.has_scrolled_in_mouth_open and ear_l > 0.01 and ear_r > 0.01:
+            elif (config.MOUTH_PAUSE_ENABLED and not self.has_scrolled_in_mouth_open
+                    and ear_l > 0.01 and ear_r > 0.01):
                 # Há miệng rõ giữ thẳng đầu 1.5s -> Tạm dừng (100% không dùng tay)
                 if t - self.mouth_start >= config.SCROLL_HOLD_S:
                     status = "mouth_hold"
@@ -175,14 +190,75 @@ class GestureEngine:
             self.has_scrolled_in_mouth_open = False
             self.pause_progress = 0.0
 
+        if config.PAUSE_COMBO_ENABLED:
+            if self._combo_step(t, ear_l, ear_r, mar, p):
+                events.append("pause")
+                status = "pause_toggle"
+            elif self.combo_start is not None:
+                status = "pause_hold"
+            self.pause_progress = max(self.pause_progress, self._combo_progress(t))
+
         pre_wink = (config.PRE_WINK_FREEZE_MARGIN > 0.0
                     and (rel["L"] < config.PRE_WINK_FREEZE_MARGIN or rel["R"] < config.PRE_WINK_FREEZE_MARGIN))
         freeze = (closed["L"] or closed["R"] or pre_wink or mar > tau_m
                   or (t - self.last_event_free) < config.FREEZE_AFTER_REOPEN_S)
         return events, status, freeze
 
+    def _combo_step(self, t, ear_l, ear_r, mar, p):
+        """Nhắm 2 mắt trước rồi há miệng, giữ COMBO_HOLD_S: trả về True một lần."""
+        tau = p["ear_threshold"]
+        tau_l = p.get("ear_threshold_l", tau)
+        tau_r = p.get("ear_threshold_r", tau)
+        seen = ear_l > 0.01 and ear_r > 0.01
+        closed = seen and ear_l < tau_l and ear_r < tau_r
+        deep = (closed and ear_l < tau_l * config.PAUSE_DEEP_FACTOR
+                and ear_r < tau_r * config.PAUSE_DEEP_FACTOR)
+        if not closed:
+            self.combo_eyes_t = None
+        elif deep and self.combo_eyes_t is None:
+            self.combo_eyes_t = t
+        if mar > p["mar_threshold"]:
+            if self.combo_mouth_t is None:
+                self.combo_mouth_t = t
+        else:
+            self.combo_mouth_t = None
+        on = (self.combo_eyes_t is not None and self.combo_mouth_t is not None
+              and self.combo_mouth_t - self.combo_eyes_t >= config.COMBO_EYES_FIRST_S)
+        if not on:
+            self.combo_start = None
+            self.combo_lock = False
+            return False
+        if self.combo_lock:
+            return False
+        if self.combo_start is None:
+            self.combo_start = t
+        if t - self.combo_start >= config.COMBO_HOLD_S:
+            self.combo_start = None
+            self.combo_lock = True
+            return True
+        return False
+
+    def _combo_progress(self, t):
+        if self.combo_start is None or self.combo_lock:
+            return 0.0
+        return min(1.0, max(0.0, (t - self.combo_start) / config.COMBO_HOLD_S))
+
     def update_paused(self, t, ear_l, ear_r, mar, pitch_n, p):
-        """Chế độ tạm dừng: chỉ lắng nghe cử chỉ há miệng giữ thẳng 1.5s để tiếp tục (100% hands-free)."""
+        """Chế độ tạm dừng: chỉ lắng nghe cử chỉ để tiếp tục."""
+        if config.PAUSE_COMBO_ENABLED and self._combo_step(t, ear_l, ear_r, mar, p):
+            self.pause_progress = 0.0
+            return True
+        if config.MOUTH_PAUSE_ENABLED:
+            resumed = self._mouth_resume(t, ear_l, ear_r, mar, pitch_n, p)
+        else:
+            resumed = False
+            self.pause_progress = 0.0
+        if config.PAUSE_COMBO_ENABLED and not resumed:
+            self.pause_progress = max(self.pause_progress, self._combo_progress(t))
+        return resumed
+
+    def _mouth_resume(self, t, ear_l, ear_r, mar, pitch_n, p):
+        """Há miệng giữ thẳng 1.5s để tiếp tục (100% hands-free)."""
         if ear_l <= 0.01 or ear_r <= 0.01 or mar <= p["mar_threshold"]:
             self.mouth_pause_start = None
             self.mouth_pause_sent = False
@@ -204,10 +280,20 @@ class GestureEngine:
             return True
         return False
 
-    def _left_release(self, valid, t, events):
+    def _left_release(self, valid, t, events, start=None):
         if not config.DOUBLE_CLICK_ENABLED:
             if valid:
                 events.append("left_click")
+            return
+        if config.LEFT_CLICK_INSTANT:
+            if not valid:
+                return
+            if self.last_left_t is not None and start is not None and start - self.last_left_t <= config.DOUBLE_GAP_S:
+                events.append("double_click")
+                self.last_left_t = None
+            else:
+                events.append("left_click")
+                self.last_left_t = t
             return
         if self.pending_t is not None and self.second_started:
             if valid:

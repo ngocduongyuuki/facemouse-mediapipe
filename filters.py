@@ -84,6 +84,83 @@ class SoftDeadzone2D:
         return self.a
 
 
+class MotionGate:
+    """Khóa con trỏ khi đầu không chủ động di chuyển (đo bằng góc đầu, đơn vị độ).
+
+    - Đứng yên: đầu vẫn tự trôi chậm (thở, tư thế) và có nhiễu nhanh -> giữ nguyên đầu ra, không rung.
+    - Bắt đầu đi khi góc đầu vừa lệch > move_deg so với lúc khóa VỪA có vận tốc > move_speed (°/s, hồi quy
+      trên win_s giây). Trôi chậm thì xa nhưng chậm, nhiễu thì nhanh nhưng không xa, nên hiếm khi thỏa cả hai.
+    - Khi đi: đầu ra đi theo phần đầu quay kể từ đầu cửa sổ, nên phần trôi tích lũy lúc khóa không làm lệch hướng.
+      Độ lệch này được trả dần về 0 (offset_tau_s) trong lúc đang đi.
+    - Dừng lại khi vận tốc < stop_speed liên tục stop_s giây.
+    - Trong rearm_s giây sau khi vừa dừng, ngưỡng bắt đầu đi hạ xuống (rearm_deg, rearm_speed) để chỉnh tiếp dễ.
+    """
+
+    def __init__(self, move_deg, move_speed, stop_speed, stop_s, win_s, offset_tau_s,
+                 rearm_s=0.0, rearm_deg=None, rearm_speed=None):
+        self.move_deg, self.move_speed = float(move_deg), float(move_speed)
+        self.stop_speed, self.stop_s = float(stop_speed), float(stop_s)
+        self.win_s, self.offset_tau_s = float(win_s), max(float(offset_tau_s), 1e-3)
+        self.rearm_s = float(rearm_s)
+        self.rearm_deg = self.move_deg if rearm_deg is None else float(rearm_deg)
+        self.rearm_speed = self.move_speed if rearm_speed is None else float(rearm_speed)
+        self.reset()
+
+    def reset(self):
+        self.h = deque()
+        self.moving = False
+        self.out = None
+        self.ref = None
+        self.off = (0.0, 0.0)
+        self.slow_since = None
+        self._t = None
+        self.stop_t = None
+
+    def _speed(self):
+        if len(self.h) < 4:
+            return 0.0
+        tt = np.array([q[0] for q in self.h])
+        v = np.array([(q[1], q[2]) for q in self.h])
+        tc = tt - tt.mean()
+        den = float((tc ** 2).sum())
+        if den <= 0.0:
+            return 0.0
+        sl = (tc[:, None] * (v - v.mean(0))).sum(0) / den
+        return math.hypot(sl[0], sl[1])
+
+    def update(self, x, y, t):
+        x, y = float(x), float(y)
+        self.h.append((t, x, y))
+        while self.h and t - self.h[0][0] > self.win_s:
+            self.h.popleft()
+        dt = 0.0 if self._t is None else max(0.0, t - self._t)
+        self._t = t
+        if self.out is None:
+            self.out, self.ref = (x, y), (x, y)
+            return self.out
+        v = self._speed()
+        if not self.moving:
+            rearm = self.stop_t is not None and t - self.stop_t < self.rearm_s
+            r_go, v_go = (self.rearm_deg, self.rearm_speed) if rearm else (self.move_deg, self.move_speed)
+            if math.hypot(x - self.ref[0], y - self.ref[1]) > r_go and v > v_go:
+                x0, y0 = self.h[0][1], self.h[0][2]
+                self.off = (self.out[0] - x0, self.out[1] - y0)
+                self.moving, self.slow_since = True, None
+            else:
+                return self.out
+        k = math.exp(-dt / self.offset_tau_s)
+        self.off = (self.off[0] * k, self.off[1] * k)
+        self.out = (x + self.off[0], y + self.off[1])
+        if v < self.stop_speed:
+            if self.slow_since is None:
+                self.slow_since = t
+            if t - self.slow_since >= self.stop_s:
+                self.moving, self.ref, self.stop_t = False, (x, y), t
+        else:
+            self.slow_since = None
+        return self.out
+
+
 class LastSavgol:
     """Savitzky-Golay (window=5, poly=2) rồi lấy điểm CUỐI cửa sổ: không thêm độ trễ trung tâm cửa sổ."""
 

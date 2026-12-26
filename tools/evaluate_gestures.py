@@ -20,7 +20,7 @@ GESTURE_SPECS = [
     ("right_click", "Nháy mắt phải (Click phải)", lambda ev: ev == "right_click", 3.5),
     ("double_click", "Nháy đúp mắt trái (Double-click)", lambda ev: ev == "double_click", 4.0),
     ("scroll", "Mở miệng + ngẩng/cúi (Cuộn trang)", lambda ev: ev.startswith("scroll:"), 4.0),
-    ("pause", "Nhắm 2 mắt >= 2s (Tạm dừng)", lambda ev: ev == "pause", 4.5),
+    ("pause", "Nhắm 2 mắt rồi há miệng, giữ 1s (Tạm dừng)", lambda ev: ev == "pause", 4.5),
     ("blink_ignore", "Chớp mắt tự nhiên (Bỏ qua)", None, 2.5),
 ]
 

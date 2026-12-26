@@ -3,13 +3,14 @@ import csv
 import os
 import threading
 import time
+from collections import deque
 
 import cv2
 import numpy as np
 
 import config
 import geometry
-from filters import LastSavgol, OneEuro, SoftDeadzone2D
+from filters import LastSavgol, MotionGate, OneEuro, SoftDeadzone2D
 from gestures import GestureEngine
 
 
@@ -30,6 +31,8 @@ class Mouse:
         self._user32 = None
         self._smooth_thread = None
         self._pg = None
+        self._last_left_click = -1e9
+        self._dbl_time = 0.5
         if not dry_run:
             try:
                 import pyautogui
@@ -40,11 +43,24 @@ class Mouse:
                 if os.name == "nt":
                     import ctypes
                     self._user32 = ctypes.windll.user32
+                    self._dbl_time = self._user32.GetDoubleClickTime() / 1000.0
                 self._smooth_thread = threading.Thread(target=self._smooth_loop, daemon=True)
                 self._smooth_thread.start()
             except Exception as e:  # không có màn hình, thiếu thư viện...
                 print("[Mouse] không dùng được PyAutoGUI, chuyển sang dry-run:", e)
                 self.dry_run = True
+
+    @staticmethod
+    def off_corner(pos, size, margin=None):
+        """Không đặt con trỏ vào 4 góc màn hình (tránh tự kích hoạt FAILSAFE)."""
+        m = int(config.CORNER_MARGIN_PX if margin is None else margin)
+        x, y = int(pos[0]), int(pos[1])
+        w, h = int(size[0]), int(size[1])
+        if m <= 0 or w <= 2 * m or h <= 2 * m:
+            return (x, y)
+        if (x < m or x > w - 1 - m) and (y < m or y > h - 1 - m):
+            x = min(max(x, m), w - 1 - m)
+        return (x, y)
 
     @staticmethod
     def _lerp_step(cur, target, alpha):
@@ -68,7 +84,7 @@ class Mouse:
                 if target is not None and not self._failsafe_hit:
                     nxt = self._lerp_step(self._cur, target, alpha)
                     self._cur = nxt
-                    cand = (int(round(nxt[0])), int(round(nxt[1])))
+                    cand = self.off_corner((int(round(nxt[0])), int(round(nxt[1]))), self.size)
                     if cand != self._last_pos:
                         pos = cand
             if pos is not None and self._pg is not None:
@@ -97,7 +113,10 @@ class Mouse:
                 self._stop_ev.wait(dt - elapsed)
 
     def move(self, x, y):
-        tpos = (int(round(x)), int(round(y)))
+        raw = (int(round(x)), int(round(y)))
+        tpos = self.off_corner(raw, self.size)
+        if tpos != raw:
+            x, y = tpos
         with self._lock:
             if self._failsafe_hit:
                 self._failsafe_hit = False
@@ -137,12 +156,19 @@ class Mouse:
         if self._pg:
             if ev == "left_click":
                 self._pg.click(button="left")
+                self._last_left_click = time.perf_counter()
             elif ev == "right_click":
                 self._pg.rightClick()
             elif ev == "double_click":
-                self._pg.doubleClick()
+                # Click trái đầu tiên đã gửi ngay: còn trong thời gian nháy đúp của Windows thì 1 click nữa là đủ
+                if config.LEFT_CLICK_INSTANT and time.perf_counter() - self._last_left_click <= self._dbl_time:
+                    self._pg.click(button="left")
+                else:
+                    self._pg.doubleClick()
+                self._last_left_click = -1e9
             elif ev.startswith("scroll:"):
-                self._pg.scroll(int(ev.split(":")[1]))
+                n = int(ev.split(":")[1])
+                self._pg.scroll(n * (config.SCROLL_WHEEL_DELTA if os.name == "nt" else 1))
         else:
             self.log.append((ev,))
 
@@ -170,6 +196,8 @@ class VisionWorker(threading.Thread):
         self._reset_filters()
         self._last_c = None
         self._ear_ratio = (1.0, 1.0)
+        self._ear_hist = deque()
+        self._ear_ratio_live = None
         self._gaze_neutral = (0.0, 0.0)
         self._stream_clients = 0
         self._no_face_frames = 0
@@ -204,7 +232,7 @@ class VisionWorker(threading.Thread):
 
     def _eye_thresholds(self, p):
         tau = float(p["ear_threshold"])
-        rl, rr = self._ear_ratio
+        rl, rr = self._ear_ratio_live or self._ear_ratio
         return (float(np.clip(tau * rl, 0.08, 0.40)), float(np.clip(tau * rr, 0.08, 0.40)))
 
     def start_calibration(self):
@@ -244,6 +272,20 @@ class VisionWorker(threading.Thread):
         self.mouse.stop()
 
     # ---------- nội bộ ----------
+    def _update_ear_ratio(self, t, ear_l, ear_r):
+        """Tỉ lệ ngưỡng trái/phải theo độ mở thường gặp của từng mắt trong EAR_RATIO_WIN_S giây gần nhất."""
+        h = self._ear_hist
+        h.append((t, ear_l, ear_r))
+        while h and t - h[0][0] > config.EAR_RATIO_WIN_S:
+            h.popleft()
+        if t - h[0][0] < config.EAR_RATIO_MIN_S:
+            return
+        a = np.array([(l, r) for _, l, r in h])
+        ol, orr = np.percentile(a[:, 0], 75), np.percentile(a[:, 1], 75)
+        m = (ol + orr) / 2.0
+        if m > 1e-6:
+            self._ear_ratio_live = (float(np.clip(ol / m, 0.6, 1.4)), float(np.clip(orr / m, 0.6, 1.4)))
+
     def _reset_filters(self):
         self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar")}
         self.sm["gx"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
@@ -257,6 +299,9 @@ class VisionWorker(threading.Thread):
         self.oe_pitch = OneEuro(beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
         self.leash = SoftDeadzone2D(config.LEASH_RX, config.LEASH_RY, config.LEASH_LOCK_AFTER_S,
                                     config.LEASH_LOCK_GAIN, config.LEASH_UNLOCK_S)
+        self.gate = MotionGate(config.GATE_MOVE_DEG, config.GATE_MOVE_SPEED, config.GATE_STOP_SPEED,
+                               config.GATE_STOP_S, config.GATE_WIN_S, config.GATE_OFFSET_TAU_S,
+                               config.GATE_REARM_S, config.GATE_REARM_DEG, config.GATE_REARM_SPEED)
 
     # ---------- mô hình đầu 3D cá nhân ----------
     def _load_head_model(self):
@@ -499,6 +544,8 @@ class VisionWorker(threading.Thread):
         ear_l = self.sm["ear_l"].push(geometry.ear(px, li))
         ear_r = self.sm["ear_r"].push(geometry.ear(px, ri))
         mar = self.sm["mar"].push(geometry.mar(px))
+        if ear_l > 0.01 and ear_r > 0.01:
+            self._update_ear_ratio(now, ear_l, ear_r)
         ew = (ear_l, ear_r) if config.USER_LEFT_IS_MP_RIGHT else (ear_r, ear_l)
         gx_raw, gy_raw = geometry.gaze(px, ear_weights=ew)
         gx_s, gy_s = self.sm["gx"].push(gx_raw), self.sm["gy"].push(gy_raw)
@@ -507,7 +554,7 @@ class VisionWorker(threading.Thread):
             return self._handle_no_face()
         self._no_face_frames = 0
         with self.lock:
-            mc = config.one_euro_mincutoff(self.params["smoothing_factor"])
+            mc = config.pose_mincutoff(self.params["smoothing_factor"])
         self.oe_yaw.mincutoff = self.oe_pitch.mincutoff = mc
         yaw = self.oe_yaw.filter(pose[0], now)
         pitch = self.oe_pitch.filter(pose[1], now)
@@ -530,10 +577,16 @@ class VisionWorker(threading.Thread):
                 else:
                     gx = float(np.clip(gx_s - self._gaze_neutral[0], -1.0, 1.0))
                     gy = float(np.clip(gy_s - self._gaze_neutral[1], -1.0, 1.0))
-                    c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
                     if self._last_c is None:
                         self.leash.reset()
-                    self._last_c = self.leash.update(c[0], c[1], now)   # vùng chết mềm + khóa dừng
+                        self.gate.reset()
+                    if config.CURSOR_HOLD_MODE == "gate":
+                        gyaw, gpitch = self.gate.update(yaw, pitch, now)   # khóa khi đầu không chủ động đi
+                        cx, cy = geometry.head_vec(gyaw, gpitch, p)
+                        self._last_c = geometry.cursor_vec(cx, cy, gx, gy, p["gaze_alpha"])
+                    else:
+                        c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
+                        self._last_c = self.leash.update(c[0], c[1], now)   # vùng chết mềm + khóa dừng
                     x, y = geometry.map_to_screen(self._last_c[0], self._last_c[1], p["sensitivity"], *self.mouse.size)
                     try:
                         self.mouse.move(x, y)
@@ -557,7 +610,8 @@ class VisionWorker(threading.Thread):
                         print("[Mouse] dừng điều khiển:", type(e).__name__)
             else:
                 _, hy = geometry.head_vec(yaw, pitch, p)
-                if self.engine.update_paused(now, ear_l, ear_r, mar, hy, p):
+                pe = dict(p, ear_threshold_l=tau_l, ear_threshold_r=tau_r)
+                if self.engine.update_paused(now, ear_l, ear_r, mar, hy, pe):
                     self.active = True
                     self._reset_filters()
                     self._last_c = None

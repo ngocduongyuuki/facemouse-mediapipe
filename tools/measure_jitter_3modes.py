@@ -19,7 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 import geometry as G
-from filters import LastSavgol, OneEuro, SoftDeadzone2D
+from filters import LastSavgol, MotionGate, OneEuro, SoftDeadzone2D
 
 
 def main():
@@ -58,10 +58,14 @@ def main():
         model = np.load(config.HEAD_MODEL_FILE)
         print("Dùng mô hình đầu đã hiệu chỉnh:", config.HEAD_MODEL_FILE)
     boot = []
-    n_yaw = OneEuro(mincutoff=mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
-    n_pitch = OneEuro(mincutoff=mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+    n_mc = config.pose_mincutoff(p["smoothing_factor"])
+    n_yaw = OneEuro(mincutoff=n_mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
+    n_pitch = OneEuro(mincutoff=n_mc, beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
     leash = SoftDeadzone2D(config.LEASH_RX, config.LEASH_RY, config.LEASH_LOCK_AFTER_S, config.LEASH_LOCK_GAIN,
                            config.LEASH_UNLOCK_S)
+    gate = MotionGate(config.GATE_MOVE_DEG, config.GATE_MOVE_SPEED, config.GATE_STOP_SPEED,
+                      config.GATE_STOP_S, config.GATE_WIN_S, config.GATE_OFFSET_TAU_S,
+                      config.GATE_REARM_S, config.GATE_REARM_DEG, config.GATE_REARM_SPEED)
     neutral_old = neutral_new = None   # lấy góc trung tính = trung vị 1 s đầu cho từng hệ
 
     t0 = time.perf_counter()
@@ -119,8 +123,12 @@ def main():
         comb_xy.append((oe_x.filter(xc, now), oe_y.filter(yc, now)))
 
         # 4. Hệ mới: PnP 50 điểm cứng + 1€ trên góc + vùng chết mềm có khóa dừng
-        cn = G.head_vec(n_yaw.filter(pose_new[0], now), n_pitch.filter(pose_new[1], now), pn)
-        a = leash.update(cn[0], cn[1], now)
+        fyaw, fpitch = n_yaw.filter(pose_new[0], now), n_pitch.filter(pose_new[1], now)
+        if config.CURSOR_HOLD_MODE == "gate":
+            a = G.head_vec(*gate.update(fyaw, fpitch, now), pn)
+        else:
+            cn = G.head_vec(fyaw, fpitch, pn)
+            a = leash.update(cn[0], cn[1], now)
         new_xy.append(tuple(round(v) for v in G.map_to_screen(a[0], a[1], p["sensitivity"], args.w, args.h)))
 
     cap.release()
@@ -130,7 +138,7 @@ def main():
         ("raw", "Thô", raw_xy),
         ("moving_avg_w5", "Trung bình trượt (W=5)", ma_xy),
         ("old_savgol_one_euro", "Hệ cũ (SG+DZ cứng+1€ px)", comb_xy),
-        ("new_rigid_leash", "Hệ mới (PnP50+1€ góc+DZ mềm)", new_xy),
+        ("new_rigid_leash", "Hệ mới (PnP50+1€ góc+khóa theo vận tốc)", new_xy),
     ]:
         a = np.array(arr)
         sx = round(float(a[:, 0].std()), 2) if len(a) else 0.0

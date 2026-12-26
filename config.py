@@ -56,23 +56,43 @@ WINK_RELEASE_HYST = 0.01     # [CHƯA XÁC NHẬN] độ trễ nhả mí tránh 
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
 BOTH_CLOSED_IGNORE_S = 0.8   # [BC] nhắm 2 mắt < 0.8 s: bỏ qua
-PAUSE_BY_EYES_ENABLED = False # [CHƯA XÁC NHẬN] tắt pause bằng mắt; dùng há miệng giữ thẳng 1.5s (100% hands-free)
-MOUTH_PAUSE_HOLD_S = 1.5     # [CHƯA XÁC NHẬN] há miệng rõ giữ thẳng đầu 1.5s để tạm dừng / tiếp tục
+PAUSE_BY_EYES_ENABLED = False # [CHƯA XÁC NHẬN] tắt pause chỉ bằng nhắm mắt
+MOUTH_PAUSE_ENABLED = False  # [CHƯA XÁC NHẬN] tắt pause chỉ bằng há miệng
+MOUTH_PAUSE_HOLD_S = 1.5     # [CHƯA XÁC NHẬN] dùng khi bật lại MOUTH_PAUSE_ENABLED
+PAUSE_COMBO_ENABLED = True   # [CHƯA XÁC NHẬN] pause = nhắm 2 mắt trước rồi há miệng
+COMBO_EYES_FIRST_S = 0.20    # [CHƯA XÁC NHẬN] mắt nhắm trước miệng ít nhất 0.20 s
+COMBO_HOLD_S = 1.0           # [CHƯA XÁC NHẬN] giữ cử chỉ 1.0 s thì bật/tắt
+WINK_DEEP_FACTOR = 0.80      # [CHƯA XÁC NHẬN] nháy hợp lệ khi EAR có lúc < 0.80 * tau
+EAR_RATIO_WIN_S = 10.0       # [CHƯA XÁC NHẬN] cửa sổ đo độ mở từng mắt để chia ngưỡng trái/phải
+EAR_RATIO_MIN_S = 3.0        # [CHƯA XÁC NHẬN] cần đủ 3 s dữ liệu mới dùng tỉ lệ đo được
+BLINK_TAIL_S = 0.20          # [CHƯA XÁC NHẬN] bỏ qua nháy ngay sau cái chớp 2 mắt
 PAUSE_HOLD_S = 3.5           # [CHƯA XÁC NHẬN] dự phòng khi bật lại PAUSE_BY_EYES_ENABLED
 PAUSE_DEEP_FACTOR = 0.70     # [CHƯA XÁC NHẬN] cả 2 mắt phải tụt sâu < 0.70 * tau_EAR mới tính nhắm chặt pause
 DOUBLE_CLICK_ENABLED = True  # [RS] False = click trái thực hiện ngay, không chờ nháy đúp
+LEFT_CLICK_INSTANT = True    # [CHƯA XÁC NHẬN] click trái ngay khi mở mắt; nháy lần 2 kịp thì gửi thêm 1 click thành nháy đúp
 FREEZE_AFTER_REOPEN_S = 0.04  # [CHƯA XÁC NHẬN] nhả con trỏ mượt gần như tức thì sau khi mở mắt/khép miệng
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
-SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
-SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn
+SCROLL_STEP = 1              # [CHƯA XÁC NHẬN] số nấc lăn chuột mỗi lần cuộn
+SCROLL_INTERVAL_S = 0.10     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn (~10 nấc/giây)
+SCROLL_WHEEL_DELTA = 120     # [RS] 1 nấc lăn chuột trên Windows = 120 đơn vị (WHEEL_DELTA)
 # "Vùng chết" khi di chuyển (Bảng 3.1). [ĐO 25/12] Đổi từ vùng chết CỨNG (DEADZONE=0.015: chờ lệch đủ rồi nhảy cả bước
 # ~20 px -> giật bậc thang) sang vùng chết MỀM hình elip (filters.SoftDeadzone2D), đơn vị = vector con trỏ chuẩn hóa C.
 # Trục dọc rộng hơn vì pitch nhiễu gấp ~2 lần yaw (đo trên webcam thật).
-LEASH_RX = 0.030             # [ĐO 25/12] ~39 px ngang ở 1920 px, sensitivity 1.35 (~0.5 độ lắc đầu tự nhiên)
-LEASH_RY = 0.050             # [ĐO 25/12] ~36 px dọc ở 1080 px, sensitivity 1.35
+LEASH_RX = 0.018             # [ĐO 26/12] ~23 px ngang ở 1920 px, sensitivity 1.35
+LEASH_RY = 0.030             # [ĐO 26/12] ~22 px dọc ở 1080 px, sensitivity 1.35
 LEASH_LOCK_AFTER_S = 0.35    # [ĐO 25/12] con trỏ đứng yên >= 0.35 s -> khóa dừng (nới vùng chết) để ghim vào mục tiêu
 LEASH_LOCK_GAIN = 1.8        # [ĐO 25/12] hệ số nới bán kính khi khóa dừng; 1.0 = tắt khóa dừng
 LEASH_UNLOCK_S = 0.20        # [ĐO 25/12] thời gian thu bán kính về 1x khi bắt đầu di chuyển
+CURSOR_HOLD_MODE = "gate"    # [ĐO 26/12] "gate" = khóa theo vận tốc (MotionGate); "leash" = vùng chết mềm cũ
+GATE_MOVE_DEG = 0.5          # [ĐO 26/12] đầu phải lệch > 0.5° so với lúc khóa...
+GATE_MOVE_SPEED = 2.6        # [ĐO 26/12] ...và nhanh > 2.6°/s thì con trỏ mới đi
+GATE_STOP_SPEED = 1.0        # [ĐO 26/12] chậm hơn 1.0°/s...
+GATE_STOP_S = 0.20           # [ĐO 26/12] ...liên tục 0.2 s thì khóa lại
+GATE_WIN_S = 0.25            # [ĐO 26/12] cửa sổ đo vận tốc
+GATE_OFFSET_TAU_S = 2.0      # [ĐO 26/12] trả dần độ lệch do trôi về 0 khi đang đi
+GATE_REARM_S = 0.8           # [ĐO 26/12] trong 0.8 s sau khi vừa dừng...
+GATE_REARM_DEG = 0.35        # [ĐO 26/12] ...chỉ cần lệch > 0.35°...
+GATE_REARM_SPEED = 1.8       # [ĐO 26/12] ...và nhanh > 1.8°/s là đi tiếp (chỉnh tinh dễ hơn)
 
 # ---- Ước lượng tư thế đầu ----
 # "rigid": PnP SQPNP trên 50 điểm xương cứng + mô hình 3D cá nhân (geometry.head_pose_rigid). [ĐO 25/12] nhiễu
@@ -84,7 +104,7 @@ HEAD_MODEL_BOOT_FRAMES = 15  # chưa có file mô hình: gom 15 khung đầu ti�
 RIGID_POSE_SCALE = 1.7       # [ĐO 25/12] quy về thang độ của PnP 6 điểm (hồi quy yaw: 1/0.58) để yaw_max/độ nhạy giữ cảm giác cũ
 # Bộ lọc 1€ áp lên GÓC ĐẦU (độ), không phải lên pixel. Trước đây 1€ áp trên pixel với beta=0.03 nên nhiễu
 # (vài nghìn px/s) đẩy tần số cắt lên ~20 Hz -> bộ lọc gần như không lọc gì.
-POSE_ONE_EURO_BETA = 0.08    # [ĐO 25/12] đơn vị 1/(độ/s)
+POSE_ONE_EURO_BETA = 0.05    # [ĐO 26/12] đơn vị 1/(độ/s)
 POSE_ONE_EURO_DCUTOFF = 1.0  # [ĐO 25/12] Hz
 
 # ---- Ánh xạ con trỏ ----
@@ -111,8 +131,14 @@ def one_euro_mincutoff(smoothing_factor):
     return 0.15 + 1.0 * (1.0 - float(smoothing_factor))
 
 
+def pose_mincutoff(smoothing_factor):
+    """[ĐO 26/12] Thanh trượt 'làm mượt' -> mincutoff (Hz) của bộ lọc 1€ trên góc đầu (mặc định 0.55 -> 0.30 Hz)."""
+    return 0.10 + 0.45 * (1.0 - float(smoothing_factor))
+
+
 # ---- An toàn thao tác chuột ----
 FAILSAFE = True              # [RS] chạm góc màn hình sẽ dừng điều khiển (không tắt FAILSAFE)
+CORNER_MARGIN_PX = 3         # [CHƯA XÁC NHẬN] con trỏ luôn cách 4 góc màn hình 3 px
 MOUSE_SMOOTH_HZ = 120        # [CHƯA XÁC NHẬN] tần số luồng nội suy con trỏ nền EMA/Lerp (SetCursorPos)
 MOUSE_LERP_ALPHA = 0.35      # [CHƯA XÁC NHẬN] hệ số EMA/Lerp mỗi bước nội suy 120 Hz
 

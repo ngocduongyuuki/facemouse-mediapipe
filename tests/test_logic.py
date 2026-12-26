@@ -1,4 +1,5 @@
 """Kiểm thử logic không cần camera. Chạy: python tests/test_logic.py  (hoặc pytest)."""
+import math
 import os
 import sys
 import tempfile
@@ -152,12 +153,60 @@ def names(evs):
 def test_left_click_after_wait():
     evs, _, _ = run([s(0.5, OPEN), s(0.4, LW), s(1.0, OPEN)])
     assert names(evs) == ["left_click"]
-    assert evs[0][0] >= 0.5 + 0.4 + config.DOUBLE_GAP_S - 0.1     # click đơn chờ hết thời gian nháy đúp
+    assert evs[0][0] < 0.5 + 0.4 + 0.1                            # click ngay khi mở mắt, không chờ
+    old = config.LEFT_CLICK_INSTANT
+    config.LEFT_CLICK_INSTANT = False
+    try:
+        evs, _, _ = run([s(0.5, OPEN), s(0.4, LW), s(1.0, OPEN)])
+        assert names(evs) == ["left_click"]
+        assert evs[0][0] >= 0.5 + 0.4 + config.DOUBLE_GAP_S - 0.1  # kiểu cũ: chờ hết thời gian nháy đúp
+    finally:
+        config.LEFT_CLICK_INSTANT = old
 
 
 def test_double_click():
     evs, _, _ = run([s(0.5, OPEN), s(0.4, LW), s(0.2, OPEN), s(0.4, LW), s(1.0, OPEN)])
-    assert names(evs) == ["double_click"]
+    assert names(evs) == ["left_click", "double_click"], evs       # click ngay, lần 2 gửi thêm thành nháy đúp
+    old = config.LEFT_CLICK_INSTANT
+    config.LEFT_CLICK_INSTANT = False
+    try:
+        evs, _, _ = run([s(0.5, OPEN), s(0.4, LW), s(0.2, OPEN), s(0.4, LW), s(1.0, OPEN)])
+        assert names(evs) == ["double_click"]
+    finally:
+        config.LEFT_CLICK_INSTANT = old
+
+
+def test_mouse_scroll_uses_wheel_notches_and_double_click_adds_one_click():
+    from vision import Mouse
+
+    class FakePG:
+        def __init__(self):
+            self.calls = []
+
+        def scroll(self, n):
+            self.calls.append(("scroll", n))
+
+        def click(self, button="left"):
+            self.calls.append(("click", button))
+
+        def doubleClick(self):
+            self.calls.append(("doubleClick",))
+
+        def rightClick(self):
+            self.calls.append(("rightClick",))
+
+    m = Mouse(dry_run=True)
+    m._pg = FakePG()
+    m.do("scroll:+1")
+    m.do("scroll:-1")
+    step = config.SCROLL_WHEEL_DELTA if os.name == "nt" else 1
+    assert m._pg.calls == [("scroll", step), ("scroll", -step)], m._pg.calls
+    m._pg.calls.clear()
+    m.do("left_click")
+    m.do("double_click")                                           # ngay sau click đầu: chỉ thêm 1 click
+    m._last_left_click = -1e9
+    m.do("double_click")                                           # quá thời gian nháy đúp: gửi nháy đúp đủ
+    assert m._pg.calls == [("click", "left"), ("click", "left"), ("doubleClick",)], m._pg.calls
 
 
 def test_two_far_winks_are_two_clicks():
@@ -177,18 +226,122 @@ def test_physiological_blink_ignored():
     assert evs == []
 
 
+EYES_MOUTH = (0.05, 0.05, 0.9, 0.0)   # 2 mắt nhắm chặt + miệng há
+MOUTH = (0.3, 0.3, 0.9, 0.0)          # mắt mở + miệng há, đầu thẳng
+EYES = (0.05, 0.05, 0.1, 0.0)         # 2 mắt nhắm chặt, miệng khép
+
+
 def test_pause_on_two_seconds_closed():
-    # Nhắm 2 mắt hoặc EAR <= 0.01 (mờ/mất landmark) KHÔNG tự tắt vì đã chuyển sang há miệng 1.5s
-    evs_eyes, _, _ = run([s(0.5, OPEN), s(4.0, BOTH), s(0.5, OPEN)])
+    # Chỉ nhắm 2 mắt (nghỉ mắt) hoặc EAR <= 0.01 (mờ/mất landmark): KHÔNG tạm dừng
+    evs_eyes, _, _ = run([s(0.5, OPEN), s(4.0, EYES), s(0.5, OPEN)])
     assert evs_eyes == [], evs_eyes
     evs_zero, _, _ = run([s(0.5, OPEN), s(2.5, (0.0, 0.0, 0.9, 0.0)), s(0.5, OPEN)])
     assert evs_zero == [], evs_zero
+    # Chỉ há miệng, đầu thẳng 2 s (ngáp / nói chuyện): KHÔNG tạm dừng
+    evs_mouth, _, _ = run([s(0.3, OPEN), s(2.0, MOUTH), s(0.3, OPEN)])
+    assert evs_mouth == [], evs_mouth
     # Há miệng cuộn trang (pitch_n = 0.5) trong 2.0 s -> chỉ cuộn, KHÔNG phát pause
     evs_scroll, _, _ = run([s(0.2, OPEN), s(2.0, (0.3, 0.3, 0.9, 0.5)), s(0.5, OPEN)])
     assert evs_scroll and all(e.startswith("scroll:-") for e in names(evs_scroll)), evs_scroll
-    # Há miệng rõ giữ thẳng đầu 1.7 s (>= 1.5 s) -> phát đúng 1 sự kiện pause
-    evs_pause, _, _ = run([s(0.3, OPEN), s(1.7, (0.3, 0.3, 0.9, 0.0)), s(0.5, (0.3, 0.3, 0.9, 0.0)), s(0.3, OPEN)])
+    # Nhắm 2 mắt TRƯỚC 0.4 s rồi há miệng giữ 1.2 s -> đúng 1 sự kiện pause
+    evs_pause, _, _ = run([s(0.3, OPEN), s(0.4, EYES), s(1.2, EYES_MOUTH), s(0.3, OPEN)])
     assert names(evs_pause) == ["pause"], evs_pause
+    # Giữ cử chỉ ghép tới 4 s -> vẫn chỉ 1 lần bật/tắt
+    evs_long, _, _ = run([s(0.3, OPEN), s(0.4, EYES), s(4.0, EYES_MOUTH), s(0.3, OPEN)])
+    assert names(evs_long) == ["pause"], evs_long
+    # Nhắm mắt và há miệng CÙNG LÚC (không theo thứ tự) -> không tính
+    evs_same, _, _ = run([s(0.3, OPEN), s(2.0, EYES_MOUTH), s(0.3, OPEN)])
+    assert evs_same == [], evs_same
+
+
+def test_pause_combo_progress_and_release_lock():
+    e = GestureEngine()
+    t = 0.0
+    for st, dur in ((OPEN, 0.3), (EYES, 0.4), (EYES_MOUTH, 0.5)):
+        for _ in range(int(round(dur / DT))):
+            e.update(t, *st, P)
+            t += DT
+    assert 0.3 < e.pause_progress < 0.8, e.pause_progress       # thanh tiến độ chạy theo cử chỉ ghép
+    evs = []
+    for st, dur in ((EYES_MOUTH, 0.7), (EYES, 0.3), (OPEN, 0.3), (EYES, 0.4), (EYES_MOUTH, 1.2), (OPEN, 0.3)):
+        for _ in range(int(round(dur / DT))):
+            ev, _, _ = e.update(t, *st, P)
+            evs += ev
+            t += DT
+    assert evs == ["pause", "pause"] and e.pause_progress == 0.0, (evs, e.pause_progress)
+
+
+def test_pause_combo_rejects_yawn_talk_and_laugh():
+    cases = {
+        # Ngáp: há miệng trước rồi mắt mới nhắm chặt 2.5 s
+        "ngáp đầu thẳng": [s(0.5, OPEN), s(0.5, MOUTH), s(2.5, EYES_MOUTH), s(0.5, MOUTH), s(0.5, OPEN)],
+        # Ngáp ngửa đầu 5°
+        "ngáp ngửa đầu": [s(0.5, OPEN), s(0.6, (0.3, 0.3, 0.9, -5 / 14)), s(1.8, (0.05, 0.05, 0.9, -5 / 14)),
+                          s(0.6, (0.3, 0.3, 0.9, -5 / 14)), s(0.5, OPEN)],
+        # Nói chuyện: miệng đóng/mở liên tục, chớp mắt xen giữa
+        "nói + chớp": [s(0.3, OPEN)] + [s(0.2, MOUTH), s(0.15, OPEN), s(0.15, (0.05, 0.05, 0.9, 0.0)),
+                                       s(0.2, OPEN)] * 6,
+        # Cười lớn: miệng há, mắt híp (chưa nhắm chặt)
+        "cười lớn": [s(0.3, OPEN), s(2.0, (0.17, 0.17, 0.9, 0.0)), s(0.3, OPEN)],
+    }
+    for name, segs in cases.items():
+        evs, _, _ = run(segs)
+        assert "pause" not in names(evs), (name, evs)
+        assert not any(e in ("left_click", "right_click", "double_click") for e in names(evs)), (name, evs)
+
+
+def test_mouth_only_pause_kept_behind_flag():
+    old = config.MOUTH_PAUSE_ENABLED
+    config.MOUTH_PAUSE_ENABLED = True
+    try:
+        evs, _, _ = run([s(0.3, OPEN), s(1.7, MOUTH), s(0.5, MOUTH), s(0.3, OPEN)])
+        assert names(evs) == ["pause"], evs
+    finally:
+        config.MOUTH_PAUSE_ENABLED = old
+
+
+def run_fps(segs, fps, params=P):
+    e, t, dt, evs = GestureEngine(), 0.0, 1.0 / fps, []
+    for dur, el, er, m, pn in segs:
+        for _ in range(max(1, int(round(dur / dt)))):
+            ev, _, _ = e.update(t, el, er, m, pn, params)
+            evs += ev
+            t += dt
+    return evs
+
+
+def test_no_false_click_from_squint_blink_tail_or_scroll():
+    p = dict(P, dwell_time=0.13)
+    for fps in (30, 15):
+        # Cười / nheo lệch một bên (0.17 với tau 0.20) giữ 0.5 s: không nhắm hẳn -> không click
+        assert run_fps([s(0.5, OPEN), s(0.5, (0.17, 0.24, 0.1, 0.0)), s(1.0, OPEN)], fps, p) == [], fps
+        # Chớp 2 mắt, mắt trái mở lại chậm hơn 0.2 s -> không phải nháy
+        assert run_fps([s(0.5, OPEN), s(0.2, (0.05, 0.05, 0.1, 0.0)), s(0.2, (0.05, 0.3, 0.1, 0.0)),
+                        s(1.0, OPEN)], fps, p) == [], fps
+        # Đang há miệng cuộn trang thì nháy trái: chỉ cuộn, không click
+        evs = run_fps([s(0.3, OPEN), s(0.5, (0.3, 0.3, 0.9, 0.5)), s(0.4, (0.05, 0.3, 0.9, 0.5)),
+                       s(0.3, (0.3, 0.3, 0.9, 0.5)), s(1.0, OPEN)], fps, p)
+        assert evs and all(e.startswith("scroll:") for e in evs), (fps, evs)
+        # Nháy thật vẫn ra click
+        assert run_fps([s(0.5, OPEN), s(0.3, (0.05, 0.3, 0.1, 0.0)), s(1.0, OPEN)], fps, p) == ["left_click"], fps
+        assert run_fps([s(0.5, OPEN), s(0.3, (0.3, 0.05, 0.1, 0.0)), s(1.0, OPEN)], fps, p) == ["right_click"], fps
+
+
+def test_mouse_never_lands_on_screen_corner():
+    from vision import Mouse
+    size = (1920, 1080)
+    m = config.CORNER_MARGIN_PX
+    for corner in ((0, 0), (0, 1079), (1919, 0), (1919, 1079), (1, 1), (1918, 1078)):
+        x, y = Mouse.off_corner(corner, size)
+        assert min(x, 1919 - x) >= m or min(y, 1079 - y) >= m, (corner, x, y)
+    # Các mép vẫn tới được (taskbar, nút Start)
+    assert Mouse.off_corner((0, 540), size) == (0, 540)
+    assert Mouse.off_corner((960, 1079), size) == (960, 1079)
+    assert Mouse.off_corner((500, 300), size) == (500, 300)
+    mouse = Mouse(dry_run=True)
+    mouse.move(0, 0)
+    mouse.move(1919, 1079)
+    assert mouse.log == [("move", m, 0), ("move", 1919 - m, 1079)], mouse.log
 
 
 def test_too_short_or_too_long_wink_ignored():
@@ -744,24 +897,33 @@ def test_hands_free_resume_from_paused_state():
     assert w.active is False
     frame0 = np.zeros((H, W, 3), np.uint8)
     t = 0.0
-    # Há miệng giữ thẳng đầu 1.7s từ trạng thái paused -> tự bật active=True
-    for _ in range(int(1.7 / DT)):
-        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
-        t += DT
-    assert w.active is True, "Há miệng 1.5s phải tự tiếp tục từ paused"
-    # Giữ miệng mở thêm 0.4s -> KHÔNG bị tắt ngược lại
-    for _ in range(int(0.4 / DT)):
-        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
-        t += DT
-    assert w.active is True, "Giữ miệng mở tiếp không được tắt ngược lại"
-    # Khép miệng 0.3s rồi há miệng 1.7s -> tự tạm dừng về active=False
-    for _ in range(int(0.3 / DT)):
-        w._process(frame0.copy(), _R(face_px(mouth_open=False)), t)
-        t += DT
-    for _ in range(int(1.7 / DT)):
-        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
-        t += DT
-    assert w.active is False, "Há miệng giữ thẳng 1.5s phải tự tạm dừng"
+    closed = dict(left_closed=True, right_closed=True)
+
+    def feed(dur, **kw):
+        nonlocal t
+        for _ in range(int(round(dur / DT))):
+            w._process(frame0.copy(), _R(face_px(**kw)), t)
+            t += DT
+
+    # Chỉ há miệng 2 s khi đang tạm dừng -> vẫn tạm dừng
+    feed(2.0, mouth_open=True)
+    assert w.active is False, "Chỉ há miệng không được tự bật lại"
+    feed(0.3)
+    # Nhắm 2 mắt trước 0.4 s rồi há miệng giữ 1.2 s -> tự bật active=True
+    feed(0.4, **closed)
+    feed(1.2, mouth_open=True, **closed)
+    assert w.active is True, "Nhắm mắt rồi há miệng 1 s phải tự tiếp tục từ paused"
+    # Giữ nguyên cử chỉ thêm 1.5 s -> KHÔNG bị tắt ngược lại
+    feed(1.5, mouth_open=True, **closed)
+    assert w.active is True, "Giữ tiếp cử chỉ không được tắt ngược lại"
+    # Thả ra, làm lại cử chỉ -> tự tạm dừng về active=False
+    feed(0.3)
+    feed(0.4, **closed)
+    feed(1.2, mouth_open=True, **closed)
+    assert w.active is False, "Nhắm mắt rồi há miệng 1 s phải tự tạm dừng"
+    # Giữ tiếp -> không bật lại ngay
+    feed(1.5, mouth_open=True, **closed)
+    assert w.active is False, "Giữ tiếp cử chỉ không được bật lại ngay"
 
 
 def test_profile_save_and_load_all_params():
@@ -792,6 +954,16 @@ def test_profile_save_and_load_all_params():
 
 
 def test_scroll_blocks_pause_until_mouth_closes_and_tracks_progress():
+    # Kiểu tạm dừng cũ bằng há miệng: chỉ còn chạy khi bật lại MOUTH_PAUSE_ENABLED
+    old = config.MOUTH_PAUSE_ENABLED
+    config.MOUTH_PAUSE_ENABLED = True
+    try:
+        _scroll_blocks_mouth_pause()
+    finally:
+        config.MOUTH_PAUSE_ENABLED = old
+
+
+def _scroll_blocks_mouth_pause():
     e = GestureEngine()
     t = 0.0
     evs = []
@@ -844,6 +1016,116 @@ def test_profile_delete_endpoint_and_protect_default():
         # Xóa lại không tồn tại (DELETE) -> 404
         assert c.delete("/api/profiles/delete?name=ngoc").status_code == 404
 
+
+
+def _trap(t, t0, a, h, r):
+    if t < t0 or t > t0 + a + h + r:
+        return 0.0
+    if t < t0 + a:
+        return (t - t0) / a
+    if t < t0 + a + h:
+        return 1.0
+    return 1.0 - (t - t0 - a - h) / r
+
+
+def test_small_or_uneven_eyes_get_own_thresholds():
+    """Mắt trái 0.27, mắt phải nhỏ / sau kính 0.19, hồ sơ chỉ có ngưỡng chung (như khi mở lại app)."""
+    from filters import LastSavgol
+    from vision import VisionWorker
+    ol, orr = 0.27, 0.19
+    p = dict(ear_threshold=0.65 * (ol + orr) / 2, mar_threshold=0.55, dwell_time=0.13)
+
+    def winks(t):                                       # 5 lần nháy trái (4-14 s) rồi 5 lần nháy phải (14-24 s)
+        g = _trap(t % 2, 0.8, 0.06, 0.25, 0.06)
+        if t < 14:
+            return ol - (ol - 0.06) * g, orr * (1 - 0.2 * g)
+        return ol * (1 - 0.2 * g), orr - (orr - 0.05) * g
+    scenes = {
+        "nhìn xuống": (lambda t: (ol * (1 - 0.15 * _trap(t % 3, 1, 0.15, 0.6, 0.15)),
+                                  orr * (1 - 0.15 * _trap(t % 3, 1, 0.15, 0.6, 0.15))), 30, []),
+        "chớp lệch": (lambda t: (ol - (ol - 0.06) * _trap(t % 4, 2.0, 0.08, 0.08, 0.10),
+                                 orr - (orr - 0.05) * _trap(t % 4, 1.95, 0.08, 0.18, 0.10)), 30, []),
+        "kính lóa": (lambda t: (ol, orr * (1 - 0.25 * _trap(t % 5, 2, 0.05, 0.3, 0.05))), 30, []),
+        "nháy thật": (winks, 24, ["left_click"] * 5 + ["right_click"] * 5),
+    }
+    for fps in (30, 15):
+        for name, (fn, dur, want) in scenes.items():
+            w, e = VisionWorker(dry_run=True), GestureEngine()
+            sl, sr, rng = LastSavgol(), LastSavgol(), np.random.default_rng(0)
+            evs = []
+            for k in range(int(dur * fps)):
+                t = k / fps
+                el, er = fn(t)
+                el, er = sl.push(el + rng.normal(0, 0.01)), sr.push(er + rng.normal(0, 0.01))
+                w._update_ear_ratio(t, el, er)
+                tl, tr = w._eye_thresholds(p)
+                ev, _, _ = e.update(t, el, er, 0.1, 0.0, dict(p, ear_threshold_l=tl, ear_threshold_r=tr))
+                evs += [x for x in ev if x.endswith("click")] if t >= 4 else []
+            assert evs == want, (fps, name, evs)
+            tl, tr = w._eye_thresholds(p)
+            assert tl > tr, (fps, name, tl, tr)            # mắt nhỏ hơn có ngưỡng thấp hơn
+
+
+def _gate_run(yaw_fn, pitch_fn, dur, seed=0, noise=0.35):
+    """Chạy 1€ (như app) + MotionGate trên góc đầu (độ). Trả về mảng (t, yaw_ra, pitch_ra)."""
+    from filters import MotionGate, OneEuro
+    rng = np.random.default_rng(seed)
+    mc = config.pose_mincutoff(0.55)
+    fy = OneEuro(mc, config.POSE_ONE_EURO_BETA, config.POSE_ONE_EURO_DCUTOFF)
+    fp = OneEuro(mc, config.POSE_ONE_EURO_BETA, config.POSE_ONE_EURO_DCUTOFF)
+    g = MotionGate(config.GATE_MOVE_DEG, config.GATE_MOVE_SPEED, config.GATE_STOP_SPEED,
+                   config.GATE_STOP_S, config.GATE_WIN_S, config.GATE_OFFSET_TAU_S,
+                   config.GATE_REARM_S, config.GATE_REARM_DEG, config.GATE_REARM_SPEED)
+    out = []
+    for k in range(int(dur / DT)):
+        t = k * DT
+        y = fy.filter(yaw_fn(t) + rng.normal(0, noise), t)
+        q = fp.filter(pitch_fn(t) + rng.normal(0, noise), t)
+        out.append((t,) + tuple(g.update(y, q, t)))
+    return np.array(out)
+
+
+def test_motion_gate_still_head_with_drift_does_not_move():
+    # Ngồi yên: đầu tự trôi chậm ±0.7° (thở, tư thế) + nhiễu nhanh 0.35° như đo trên webcam thật
+    for seed in range(3):
+        o = _gate_run(lambda t: 0.7 * math.sin(2 * math.pi * t / 5.0), lambda t: 0.6 * math.sin(2 * math.pi * t / 4.0 + 1), 12.0, seed)
+        o = o[o[:, 0] > 1.0]
+        assert np.ptp(o[:, 1]) == 0.0 and np.ptp(o[:, 2]) == 0.0, (seed, np.ptp(o[:, 1]), np.ptp(o[:, 2]))
+
+
+def test_motion_gate_follows_deliberate_move_without_drift_offset():
+    def ramp(t, t0, amp, dur):
+        s_ = min(max((t - t0) / dur, 0.0), 1.0)
+        return amp * (10 * s_ ** 3 - 15 * s_ ** 4 + 6 * s_ ** 5)
+    # Quay đầu 1.5° trong 0.3 s: con trỏ đi được >= 85% quãng
+    o = _gate_run(lambda t: ramp(t, 2.0, 1.5, 0.3), lambda t: 0.0, 4.0, noise=0.0)
+    moved = o[-1, 1] - o[o[:, 0] < 2.0][-1, 1]
+    assert moved >= 0.85 * 1.5, moved
+    # Đầu trôi sang trái 1° lúc đang khóa, rồi ngẩng lên 2°: con trỏ đi lên, không bị kéo chéo sang trái
+    o = _gate_run(lambda t: -min(t, 4.0) * 0.25, lambda t: ramp(t, 5.0, -2.0, 0.4), 6.5, noise=0.0)
+    before = o[o[:, 0] < 5.0][-1]
+    d = o[o[:, 0] < 5.6][-1] - before
+    ang = math.degrees(math.atan2(abs(d[1]), abs(d[2])))
+    assert d[2] < -1.5 and ang < 20.0, (d, ang)
+
+
+def test_motion_gate_easier_follow_up_after_stop_but_still_locks():
+    def ramp(t, t0, amp, dur):
+        s_ = min(max((t - t0) / dur, 0.0), 1.0)
+        return amp * (10 * s_ ** 3 - 15 * s_ ** 4 + 6 * s_ ** 5)
+    # Quay 4° rồi dừng 0.5 s, chỉnh tiếp 0.8° chậm (0.5 s): ngay sau khi dừng ngưỡng thấp hơn nên vẫn đi
+    yaw = lambda t: ramp(t, 1.0, 4.0, 0.5) + ramp(t, 2.0, 0.8, 0.5)
+    o = _gate_run(yaw, lambda t: 0.0, 4.0, noise=0.0)
+    moved = o[-1, 1] - o[o[:, 0] < 2.0][-1, 1]
+    assert moved >= 0.8 * 0.8, moved
+    # Cùng cú chỉnh đó nhưng từ lúc đã ngồi yên lâu: vẫn giữ ngưỡng chặt, không đi
+    o = _gate_run(lambda t: ramp(t, 3.0, 0.8, 0.5), lambda t: 0.0, 5.0, noise=0.0)
+    assert np.ptp(o[o[:, 0] > 1.0][:, 1]) == 0.0
+    # Quay xong rồi ngồi yên có trôi + nhiễu: khóa lại, không tự nhích
+    for seed in range(3):
+        o = _gate_run(lambda t: ramp(t, 1.0, 4.0, 0.5) + 0.3 * math.sin(2 * math.pi * t / 5.0), lambda t: 0.0, 8.0, seed)
+        tail = o[o[:, 0] > 3.0]
+        assert np.ptp(tail[:, 1]) < 0.3, (seed, np.ptp(tail[:, 1]))
 
 if __name__ == "__main__":
     fails = 0
