@@ -96,33 +96,54 @@
     .dot.warn { background: #D97706; }
     .dot.idle { background: #64748B; }
 
-    /* Lưới chính Responsive: 3 cột (>=1200px) -> 2 cột + Hồ sơ trải ngang (768-1199px) -> 1 cột (<768px) */
+    /* Lưới chính 3 cột có thanh kéo giãn (Resizable Split Panes), tự xếp chồng < 900px */
     .grid {
       display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.05fr) minmax(260px, 0.72fr);
-      gap: 14px;
+      grid-template-columns: minmax(260px, var(--c1, 43fr)) 6px minmax(320px, var(--c2, 34fr)) 6px minmax(220px, var(--c3, 23fr));
+      gap: 6px;
       align-items: stretch;
     }
-    @media (max-width: 1199px) {
-      .grid {
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      }
-      .profile-card {
-        grid-column: 1 / -1;
-      }
-      .profile-groups {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-      }
+    .splitter {
+      width: 6px;
+      cursor: col-resize;
+      border-radius: 999px;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+      transition: background 0.15s ease;
     }
-    @media (max-width: 767px) {
+    .splitter::before {
+      content: "";
+      width: 2px;
+      height: 44px;
+      border-radius: 999px;
+      background: #E2E8F0;
+      transition: background 0.15s ease, height 0.15s ease;
+    }
+    .splitter:hover,
+    .splitter.dragging {
+      background: rgba(147, 197, 253, 0.45);
+    }
+    .splitter:hover::before,
+    .splitter.dragging::before {
+      background: #2563EB;
+      height: 64px;
+    }
+    body.resizing {
+      cursor: col-resize !important;
+      user-select: none !important;
+    }
+    @media (max-width: 899px) {
       body { padding: 10px 12px 14px 12px; }
       header h1 { font-size: 17px; }
+      .splitter { display: none; }
       .grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: 1fr !important;
+        gap: 14px;
       }
-      .profile-card { grid-column: auto; }
       .profile-groups { grid-template-columns: 1fr; }
     }
 
@@ -138,25 +159,38 @@
       min-width: 0;
     }
 
-    /* Cột 1: Camera giữ đúng tỷ lệ 4:3 + thanh trạng thái đời thường */
+    /* Cột 1: Camera lấp đầy khung + thanh trạng thái đời thường */
+    .camera-card {
+      padding: 0;
+      gap: 0;
+      overflow: hidden;
+    }
     .video-frame {
       width: 100%;
       flex: 1 1 auto;
+      min-height: 280px;
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 12px;
+      border-radius: 0;
       overflow: hidden;
-      border: 1px solid var(--border);
-      background: #E2E8F0;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      background: #0F172A;
     }
     .video-frame img {
       width: 100%;
-      height: auto;
-      max-height: 62vh;
-      aspect-ratio: 4 / 3;
-      object-fit: contain;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      object-fit: cover;
       display: block;
+    }
+    .camera-foot {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
     .status-bar {
       display: flex;
@@ -261,10 +295,10 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 12px 13px;
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
       min-width: 0;
     }
     .section-title {
@@ -274,45 +308,62 @@
       letter-spacing: 0.45px;
       color: var(--muted);
     }
-    .slider-row { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; }
+    .slider-row { display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; }
     .slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .slider-head span { font-weight: 500; color: var(--text); }
+    .slider-head span { font-weight: 600; color: var(--text); }
     .slider-head b {
-      color: var(--accent);
+      background: #EFF6FF;
+      color: #1D4ED8;
+      border: 1px solid #DBEAFE;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-variant-numeric: tabular-nums;
       font-weight: 700;
-      min-width: 44px;
-      text-align: right;
+      min-width: 50px;
+      text-align: center;
+      line-height: 1.35;
     }
     input[type=range] {
       -webkit-appearance: none;
       appearance: none;
       width: 100%;
-      height: 5px;
+      height: 6px;
       border-radius: 999px;
-      background: #CBD5E1;
+      background: linear-gradient(90deg, #2563EB 0%, #3B82F6 var(--p, 0%), #E2E8F0 var(--p, 0%), #E2E8F0 100%);
       outline: none;
       cursor: pointer;
     }
     input[type=range]::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
-      background: var(--accent);
-      border: 2px solid #FFFFFF;
-      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      background: #FFFFFF;
+      border: 2px solid #2563EB;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
       cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.14);
+      box-shadow: 0 3px 9px rgba(37, 99, 235, 0.36);
     }
     input[type=range]::-moz-range-thumb {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
-      background: var(--accent);
-      border: 2px solid #FFFFFF;
-      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      background: #FFFFFF;
+      border: 2px solid #2563EB;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
       cursor: pointer;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    input[type=range]::-moz-range-thumb:hover {
+      transform: scale(1.14);
+      box-shadow: 0 3px 9px rgba(37, 99, 235, 0.36);
     }
 
     /* Hướng dẫn sử dụng */
@@ -320,17 +371,17 @@
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
-      gap: 9px;
-      background: var(--surface);
+      gap: 10px;
+      background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 12px 13px;
+      padding: 13px 14px;
     }
     .guide-grid {
       flex: 1 1 auto;
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 9px;
       align-content: stretch;
     }
     @media (max-width: 480px) {
@@ -339,22 +390,66 @@
     .guide-item {
       display: flex;
       align-items: center;
-      gap: 9px;
-      padding: 9px 10px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      font-size: 12.5px;
+      gap: 10px;
+      padding: 9px 11px;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      font-size: 12px;
       color: var(--text-sub);
       min-width: 0;
+      height: 100%;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
-    .guide-ico { font-size: 18px; line-height: 1; flex-shrink: 0; }
-    .guide-item div { min-width: 0; }
+    .guide-item:hover {
+      border-color: #93C5FD;
+      background: #FFFFFF;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.08);
+    }
+    .guide-ico {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      flex-shrink: 0;
+      padding: 0;
+      border-radius: 8px;
+      background: #EFF6FF;
+      border: 1px solid #DBEAFE;
+      color: #2563EB;
+    }
+    .guide-ico svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      margin: 0 auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .guide-item div { min-width: 0; line-height: 1.3; }
     .guide-item strong {
       display: block;
       font-size: 12.5px;
+      font-weight: 700;
       color: var(--text);
-      margin-bottom: 1px;
+      margin-bottom: 2px;
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+    .guide-item div > span {
+      display: block;
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--muted);
+      white-space: normal;
+      word-break: normal;
+      overflow-wrap: anywhere;
     }
 
     /* Cột 3: Thẻ độc lập Hồ sơ người dùng */
@@ -396,6 +491,24 @@
       background: #1E293B;
       border-color: #1E293B;
     }
+    .profile-msg {
+      padding: 8px 11px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .profile-msg:empty { display: none; }
+    .profile-msg.ok {
+      background: #F0FDF4;
+      border-color: #BBF7D0;
+      color: #15803D;
+    }
+    .profile-msg.err {
+      background: #FEF2F2;
+      border-color: #FECACA;
+      color: #DC2626;
+    }
 
     /* Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn) */
     details.tech-panel {
@@ -420,9 +533,28 @@
     }
     details.tech-panel > summary::-webkit-details-marker { display: none; }
     details.tech-panel > summary:hover { background: var(--surface); color: var(--text); }
-    .summary-hint { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
-    details.tech-panel[open] .summary-hint::before { content: "Ẩn "; }
-    details.tech-panel:not([open]) .summary-hint::before { content: "Mở "; }
+    .summary-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .summary-hint svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.18s ease;
+    }
+    details.tech-panel[open] .summary-hint svg { transform: rotate(180deg); }
+    details.tech-panel[open] .summary-hint span::before { content: "Ẩn "; }
+    details.tech-panel:not([open]) .summary-hint span::before { content: "Mở "; }
     .tech-body {
       border-top: 1px solid var(--border);
       padding: 14px 18px;
@@ -509,22 +641,26 @@
       <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
     </header>
 
-    <!-- Lưới chính Responsive 3 cột: Camera | Điều khiển & Hướng dẫn | Hồ sơ người dùng -->
-    <div class="grid">
+    <!-- Lưới chính 3 cột có thanh kéo giãn: Camera | Điều khiển & Hướng dẫn | Hồ sơ người dùng -->
+    <div class="grid" id="main_grid">
       <!-- Cột 1: Camera & Thanh trạng thái đời thường -->
-      <div class="card">
+      <div class="card camera-card">
         <div class="video-frame">
           <img src="/video_feed" alt="camera">
         </div>
-        <div class="status-bar">
-          <span class="status-main">
-            <span id="st_dot" class="dot idle"></span>
-            <span id="st_txt">Sẵn sàng</span>
-          </span>
-          <span id="st_ev" class="status-ev"></span>
+        <div class="camera-foot">
+          <div class="status-bar">
+            <span class="status-main">
+              <span id="st_dot" class="dot idle"></span>
+              <span id="st_txt">Sẵn sàng</span>
+            </span>
+            <span id="st_ev" class="status-ev"></span>
+          </div>
+          <div id="err"></div>
         </div>
-        <div id="err"></div>
       </div>
+
+      <div class="splitter" id="sp1" role="separator" aria-orientation="vertical" title="Kéo để chỉnh độ rộng cột (nháy đúp để đặt lại)"></div>
 
       <!-- Cột 2: Điều khiển chính, 2 thanh trượt đơn giản & Hướng dẫn sử dụng -->
       <div class="card">
@@ -546,35 +682,49 @@
         </div>
 
         <div class="guide-box">
-          <div class="section-title">Hướng dẫn sử dụng (100% không dùng tay)</div>
+          <div class="section-title">HƯỚNG DẪN SỬ DỤNG</div>
           <div class="guide-grid">
             <div class="guide-item">
-              <span class="guide-ico">🎯</span>
-              <div><strong>Di chuyển đầu</strong>Xoay / nghiêng đầu để rê chuột</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+              </span>
+              <div><strong>Di chuyển đầu</strong><span>Xoay / nghiêng đầu</span></div>
             </div>
             <div class="guide-item">
-              <span class="guide-ico">🖱️</span>
-              <div><strong>Click trái / đúp</strong>Nháy mắt trái 1 hoặc 2 lần</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1"/><path d="m5.1 8-2.9-.8"/><path d="M14 4.1 12 6"/><path d="m6 12-1.9 2"/></svg>
+              </span>
+              <div><strong>Click trái / đúp</strong><span>Nháy mắt trái 1–2 lần</span></div>
             </div>
             <div class="guide-item">
-              <span class="guide-ico">👆</span>
-              <div><strong>Click phải</strong>Nháy mắt phải 1 lần</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="7"/><line x1="12" y1="6" x2="12" y2="10"/><line x1="12" y1="2" x2="12" y2="6"/></svg>
+              </span>
+              <div><strong>Click phải</strong><span>Nháy mắt phải 1 lần</span></div>
             </div>
             <div class="guide-item">
-              <span class="guide-ico">↕️</span>
-              <div><strong>Cuộn trang</strong>Há miệng + ngẩng/cúi đầu</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+              </span>
+              <div><strong>Cuộn trang</strong><span>Há miệng + gật/ngẩng đầu</span></div>
             </div>
             <div class="guide-item">
-              <span class="guide-ico">⏯️</span>
-              <div><strong>Tạm dừng / Bật lại</strong>Há miệng giữ thẳng 1,5 giây</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
+              </span>
+              <div><strong>Tạm dừng / Bật lại</strong><span>Há miệng giữ 1,5 giây</span></div>
             </div>
             <div class="guide-item">
-              <span class="guide-ico">⚙️</span>
-              <div><strong>Thiết lập 10 giây</strong>Bấm khi đổi người / ánh sáng</div>
+              <span class="guide-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>
+              </span>
+              <div><strong>Thiết lập 10 giây</strong><span>Đổi người / ánh sáng</span></div>
             </div>
           </div>
         </div>
       </div>
+
+      <div class="splitter" id="sp2" role="separator" aria-orientation="vertical" title="Kéo để chỉnh độ rộng cột (nháy đúp để đặt lại)"></div>
 
       <!-- Cột 3: Thẻ độc lập Hồ sơ người dùng -->
       <div class="card profile-card">
@@ -593,6 +743,7 @@
             <input type="text" id="pn" value="default" placeholder="Nhập tên hồ sơ">
             <button id="sv">Lưu hồ sơ</button>
           </div>
+          <div id="p_msg" class="profile-msg" role="status" aria-live="polite"></div>
         </div>
       </div>
     </div>
@@ -601,7 +752,7 @@
     <details class="tech-panel">
       <summary>
         <span>Chế độ kỹ thuật / Cài đặt nâng cao</span>
-        <span class="summary-hint">thông số ▾</span>
+        <span class="summary-hint"><span>thông số</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
       </summary>
       <div class="tech-body">
         <div class="tech-col">
@@ -713,8 +864,18 @@
       return EV_TEXT[ev] || '';
     }
 
+    function setSliderFill(el) {
+      const min = +el.min || 0;
+      const max = +el.max || 100;
+      const val = +el.value || 0;
+      const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+      el.style.setProperty('--p', pct + '%');
+    }
+
     for (const k in sl) {
+      setSliderFill($(k));
       $(k).oninput = () => {
+        setSliderFill($(k));
         $('v_' + k).textContent = (+$(k).value).toFixed(sl[k][2]);
         post('/api/config', { [sl[k][0]]: +$(k).value }).catch(() => {});
       };
@@ -732,24 +893,162 @@
         .finally(() => { $('tg').disabled = false; });
     };
 
+    let pMsgTimer = null;
+    function showProfileMsg(text, isErr) {
+      const el = $('p_msg');
+      el.textContent = text;
+      el.className = 'profile-msg ' + (isErr ? 'err' : 'ok');
+      clearTimeout(pMsgTimer);
+      pMsgTimer = setTimeout(() => { el.textContent = ''; el.className = 'profile-msg'; }, 4000);
+    }
+
+    function applyParamsToUI(params) {
+      for (const k in sl) {
+        const col = sl[k][1];
+        if (params && params[col] !== undefined) {
+          $(k).value = params[col];
+          setSliderFill($(k));
+          $('v_' + k).textContent = (+params[col]).toFixed(sl[k][2]);
+        }
+      }
+    }
+
     $('cb').onclick = () => post('/api/calibrate').catch(() => {});
-    $('sv').onclick = () => post('/api/profiles', { name: $('pn').value }).then(loadProfiles).catch(() => {});
-    $('ld').onclick = () => {
-      const o = $('pl').selectedOptions[0];
-      if (o) post('/api/config', JSON.parse(o.dataset.p)).catch(() => {});
+
+    $('sv').onclick = () => {
+      const name = $('pn').value.trim();
+      if (!name) {
+        showProfileMsg('Vui lòng nhập tên hồ sơ', true);
+        $('pn').focus();
+        return;
+      }
+      $('sv').disabled = true;
+      post('/api/profiles', { name })
+        .then(res => {
+          if (res && res.ok) {
+            loadProfiles(res.name || name);
+            showProfileMsg("Đã lưu hồ sơ '" + (res.name || name) + "'", false);
+          } else {
+            showProfileMsg((res && res.error) || 'Không lưu được hồ sơ', true);
+          }
+        })
+        .catch(() => showProfileMsg('Lỗi kết nối khi lưu hồ sơ', true))
+        .finally(() => { $('sv').disabled = false; });
     };
 
-    function loadProfiles() {
+    $('ld').onclick = () => {
+      const o = $('pl').selectedOptions[0];
+      if (!o || !o.dataset.p) {
+        showProfileMsg('Chưa có hồ sơ để nạp', true);
+        return;
+      }
+      const profile = JSON.parse(o.dataset.p);
+      $('ld').disabled = true;
+      post('/api/config', profile)
+        .then(res => {
+          if (res && res.ok) {
+            applyParamsToUI(res.params || profile);
+            $('pn').value = profile.profile_name;
+            showProfileMsg("Đã nạp hồ sơ '" + profile.profile_name + "'", false);
+          } else {
+            showProfileMsg('Không nạp được hồ sơ', true);
+          }
+        })
+        .catch(() => showProfileMsg('Lỗi kết nối khi nạp hồ sơ', true))
+        .finally(() => { $('ld').disabled = false; });
+    };
+
+    function loadProfiles(selectName) {
       fetch('/api/profiles').then(r => r.json()).then(l => {
         $('pl').innerHTML = '';
+        if (!Array.isArray(l) || l.length === 0) {
+          const empty = document.createElement('option');
+          empty.textContent = '— Chưa có hồ sơ —';
+          empty.disabled = true;
+          empty.selected = true;
+          $('pl').appendChild(empty);
+          return;
+        }
         l.forEach(p => {
           const o = document.createElement('option');
+          o.value = p.profile_name;
           o.textContent = p.profile_name;
           o.dataset.p = JSON.stringify(p);
+          if (selectName && p.profile_name === selectName) o.selected = true;
           $('pl').appendChild(o);
         });
       }).catch(() => {});
     }
+
+    // ---- Thanh kéo giãn 3 cột (Resizable Split Panes) + lưu localStorage ----
+    (function initSplitters() {
+      const grid = $('main_grid');
+      const sp1 = $('sp1');
+      const sp2 = $('sp2');
+      const KEY = 'facemouse_col_ratios_v1';
+      const DEFAULT_RATIOS = [43, 34, 23];
+      const MINS = [260, 320, 220];
+      let ratios = DEFAULT_RATIOS.slice();
+
+      function applyRatios(r) {
+        grid.style.setProperty('--c1', r[0].toFixed(2) + 'fr');
+        grid.style.setProperty('--c2', r[1].toFixed(2) + 'fr');
+        grid.style.setProperty('--c3', r[2].toFixed(2) + 'fr');
+      }
+
+      try {
+        const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (Array.isArray(saved) && saved.length === 3 && saved.every(v => Number.isFinite(v) && v > 5)) {
+          ratios = saved;
+        }
+      } catch (e) {}
+      applyRatios(ratios);
+
+      function startDrag(idx, e) {
+        if (window.innerWidth < 900) return;
+        e.preventDefault();
+        const cols = Array.from(grid.children).filter(el => !el.classList.contains('splitter'));
+        const widths = cols.map(el => el.getBoundingClientRect().width);
+        const total = widths[0] + widths[1] + widths[2];
+        if (total <= 0) return;
+        const startX = e.clientX;
+        const activeSp = idx === 0 ? sp1 : sp2;
+        activeSp.classList.add('dragging');
+        document.body.classList.add('resizing');
+
+        function onMove(ev) {
+          const dx = ev.clientX - startX;
+          const next = widths.slice();
+          const pairSum = widths[idx] + widths[idx + 1];
+          let a = widths[idx] + dx;
+          a = Math.max(MINS[idx], Math.min(pairSum - MINS[idx + 1], a));
+          next[idx] = a;
+          next[idx + 1] = pairSum - a;
+          ratios = next.map(w => (w / total) * 100);
+          applyRatios(ratios);
+        }
+
+        function onUp() {
+          activeSp.classList.remove('dragging');
+          document.body.classList.remove('resizing');
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          try { localStorage.setItem(KEY, JSON.stringify(ratios)); } catch (e) {}
+        }
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      }
+
+      [sp1, sp2].forEach((sp, idx) => {
+        sp.addEventListener('mousedown', e => startDrag(idx, e));
+        sp.addEventListener('dblclick', () => {
+          ratios = DEFAULT_RATIOS.slice();
+          applyRatios(ratios);
+          try { localStorage.removeItem(KEY); } catch (e) {}
+        });
+      });
+    })();
 
     let ticking = false;
     function tick() {
@@ -794,6 +1093,7 @@
         for (const k in sl) {
           if (document.activeElement !== $(k) && s.params[sl[k][1]] !== undefined) {
             $(k).value = s.params[sl[k][1]];
+            setSliderFill($(k));
             $('v_' + k).textContent = (+s.params[sl[k][1]]).toFixed(sl[k][2]);
           }
         }

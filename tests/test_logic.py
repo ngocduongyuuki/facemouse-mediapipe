@@ -764,6 +764,33 @@ def test_hands_free_resume_from_paused_state():
     assert w.active is False, "Há miệng giữ thẳng 1.5s phải tự tạm dừng"
 
 
+def test_profile_save_and_load_all_params():
+    from app import create_app
+    from vision import VisionWorker
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "profiles.db")
+        w = VisionWorker(dry_run=True)
+        c = create_app(w, path).test_client()   # tự khởi tạo bảng user_profiles nếu chưa có
+        saved = {
+            "sensitivity": 1.85,
+            "smoothing_factor": 0.62,
+            "ear_threshold": 0.215,
+            "dwell_time": 0.16,
+            "mar_threshold": 0.48,
+        }
+        assert c.post("/api/config", json=saved).get_json()["ok"]
+        r = c.post("/api/profiles", json={"name": "ngoc"}).get_json()
+        assert r["ok"] is True and r["name"] == "ngoc", r
+        # Đổi sang giá trị khác rồi nạp lại hồ sơ "ngoc"
+        c.post("/api/config", json={"sensitivity": 0.7, "smoothing_factor": 0.1,
+                                    "ear_threshold": 0.12, "dwell_time": 0.35, "mar_threshold": 0.8})
+        items = c.get("/api/profiles").get_json()
+        assert len(items) == 1 and items[0]["profile_name"] == "ngoc"
+        loaded = c.post("/api/config", json=items[0]).get_json()["params"]
+        for k, v in saved.items():
+            assert abs(loaded[k] - v) < 1e-9, (k, loaded[k], v)
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

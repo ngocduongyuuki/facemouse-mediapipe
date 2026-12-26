@@ -11,6 +11,7 @@ from vision import VisionWorker
 
 
 def create_app(worker, db_path=config.DB_FILE):
+    db.init(db_path)
     app = Flask(__name__)
 
     @app.route("/")
@@ -63,7 +64,7 @@ def create_app(worker, db_path=config.DB_FILE):
         if not name:
             return jsonify(ok=False, error="Thiếu tên hồ sơ"), 400
         db.save_profile(name, worker.get_params(), db_path)
-        return jsonify(ok=True)
+        return jsonify(ok=True, name=name)
 
     return app
 
