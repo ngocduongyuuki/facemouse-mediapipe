@@ -6,49 +6,81 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
     :root {
-      --bg: #0b1120;
-      --card: #111827;
-      --surface: #1e293b;
-      --border: #293548;
-      --border-soft: #1f2a3c;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --on: #10b981;
-      --on-hover: #059669;
-      --off: #ef4444;
-      --off-hover: #dc2626;
-      --warn: #fbbf24;
-      --danger: #f87171;
+      --bg: #F4F6F9;
+      --card: #FFFFFF;
+      --surface: #F8FAFC;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --text: #0F172A;
+      --text-sub: #475569;
+      --muted: #64748B;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --on: #16A34A;
+      --on-hover: #15803D;
+      --off: #DC2626;
+      --off-hover: #B91C1C;
+      --warn-bg: #FFFBEB;
+      --warn-border: #FDE68A;
+      --warn-text: #B45309;
+      --danger: #DC2626;
     }
     * { box-sizing: border-box; }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       margin: 0;
-      padding: 18px 22px;
+      padding: 12px 18px 16px 18px;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.45;
+      line-height: 1.4;
       min-height: 100vh;
     }
     .shell {
-      max-width: 1280px;
+      max-width: 1240px;
       margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
+
+    /* Header */
     header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 16px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
     }
     header h1 {
       margin: 0;
-      font-size: 21px;
+      font-size: 18px;
       font-weight: 700;
-      letter-spacing: 0.1px;
+      color: var(--text);
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #EFF6FF;
+      color: var(--accent);
+      border: 1px solid #BFDBFE;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .badge {
       display: inline-flex;
@@ -60,45 +92,55 @@
       font-weight: 600;
       background: var(--surface);
       border: 1px solid var(--border);
-      color: var(--muted);
+      color: var(--text-sub);
       white-space: nowrap;
+      flex-shrink: 0;
     }
     .dot {
-      width: 8px;
-      height: 8px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
       background: var(--off);
       flex-shrink: 0;
     }
     .dot.on {
       background: var(--on);
-      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
     }
+    .dot.warn { background: #D97706; }
+    .dot.idle { background: #64748B; }
+
+    /* Lưới chính 2 cột cân đối */
     .grid {
       display: grid;
-      grid-template-columns: 1.25fr 0.95fr;
-      gap: 20px;
+      grid-template-columns: 1.18fr 1fr;
+      gap: 14px;
       align-items: stretch;
     }
-    @media (max-width: 960px) {
+    @media (max-width: 920px) {
       .grid { grid-template-columns: 1fr; }
     }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 18px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      gap: 11px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      min-width: 0;
     }
+
+    /* Cột trái: Camera & Thanh trạng thái thân thiện */
     .video-frame {
       width: 100%;
+      flex: 1 1 auto;
+      min-height: 260px;
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid var(--border);
-      background: #020617;
+      background: #E2E8F0;
       aspect-ratio: 4 / 3;
     }
     .video-frame img {
@@ -107,118 +149,69 @@
       display: block;
       object-fit: cover;
     }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 10px;
-    }
-    .pill {
-      min-width: 0;
+      padding: 10px 14px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      border-radius: 11px;
+      font-size: 14px;
     }
-    .pill-label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .pill b {
-      display: block;
-      margin-top: 3px;
-      font-size: 18px;
+    .status-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
       font-weight: 700;
       color: var(--text);
-      font-variant-numeric: tabular-nums;
+      min-width: 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .meters {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      background: rgba(30, 41, 59, 0.5);
-      border: 1px solid var(--border-soft);
-      border-radius: 12px;
-      padding: 12px 14px;
-    }
-    .meter-row {
-      display: block;
-      font-size: 14px;
-    }
-    .meter-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 8px;
-      margin-bottom: 5px;
-    }
-    .meter-name { font-weight: 600; color: var(--text); }
-    .meter-val {
-      font-variant-numeric: tabular-nums;
-      font-size: 14px;
-      white-space: nowrap;
-    }
-    .meter-val b { color: var(--accent); font-weight: 700; }
-    .meter-th { color: var(--muted); font-weight: 400; font-size: 13px; }
-    meter {
-      width: 100%;
-      height: 10px;
+    .status-ev {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      padding: 2px 9px;
       border-radius: 999px;
-      display: block;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .diff-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      color: var(--muted);
-      padding: 4px 0 6px 0;
-      border-bottom: 1px solid var(--border-soft);
-    }
-    .diff-row b {
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-      font-size: 14px;
-    }
+    .status-ev:empty { display: none; }
     #err {
       font-size: 13px;
       font-weight: 600;
       color: var(--danger);
-      min-height: 18px;
+      background: #FEF2F2;
+      border: 1px solid #FECACA;
+      border-radius: 9px;
+      padding: 8px 12px;
     }
     #err:empty { display: none; }
 
-    /* Cột phải */
-    .actions {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+    /* Cột phải: Điều khiển + 2 thanh trượt + Hướng dẫn */
+    .actions { display: flex; flex-direction: column; gap: 8px; }
     button, select, input[type=text] {
       width: 100%;
       font-family: inherit;
       font-size: 14px;
       font-weight: 600;
-      padding: 11px 14px;
+      padding: 9px 12px;
       border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      background: var(--card);
       color: var(--text);
       transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
     }
-    button { cursor: pointer; }
-    button:hover:not(:disabled) { border-color: #475569; background: #263449; }
+    button { cursor: pointer; background: var(--surface); }
+    button:hover:not(:disabled) { border-color: #94A3B8; background: #EFF3F8; }
     button:disabled { opacity: 0.65; cursor: wait; }
-    button:focus-visible, input:focus-visible, select:focus-visible {
+    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
@@ -226,66 +219,55 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: 9px;
       font-size: 16px;
       font-weight: 700;
-      padding: 14px 16px;
+      padding: 13px 16px;
       border: none;
-      color: #fff;
+      color: #FFFFFF;
     }
     button.big.on { background: var(--on); }
     button.big.on:hover:not(:disabled) { background: var(--on-hover); }
     button.big.off { background: var(--off); }
     button.big.off:hover:not(:disabled) { background: var(--off-hover); }
-    button.big .dot { background: #fff; box-shadow: none; }
+    button.big .dot { background: #FFFFFF; box-shadow: none; }
     #cb {
-      background: #0284c7;
-      border-color: #0ea5e9;
-      color: #fff;
-      font-size: 15px;
-      padding: 11px 14px;
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      font-size: 14.5px;
+      padding: 10px 14px;
     }
-    #cb:hover:not(:disabled) { background: #0369a1; border-color: #38bdf8; }
+    #cb:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
     #cal {
-      min-height: 22px;
-      padding: 9px 12px;
-      border-radius: 10px;
-      background: rgba(251, 191, 36, 0.08);
-      border: 1px solid rgba(251, 191, 36, 0.25);
-      font-size: 13px;
+      padding: 7px 11px;
+      border-radius: 9px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      font-size: 12.5px;
       font-weight: 600;
-      color: var(--warn);
+      color: var(--warn-text);
     }
     #cal:empty { display: none; }
 
     .section {
-      background: rgba(30, 41, 59, 0.45);
-      border: 1px solid var(--border-soft);
+      background: var(--surface);
+      border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 15px;
+      padding: 11px 13px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 9px;
     }
     .section-title {
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.45px;
       color: var(--muted);
     }
-    .slider-row {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 14px;
-    }
-    .slider-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+    .slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .slider-head span { font-weight: 500; color: var(--text); }
     .slider-head b {
       color: var(--accent);
@@ -300,7 +282,7 @@
       width: 100%;
       height: 5px;
       border-radius: 999px;
-      background: #334155;
+      background: #CBD5E1;
       outline: none;
       cursor: pointer;
     }
@@ -311,8 +293,8 @@
       height: 16px;
       border-radius: 50%;
       background: var(--accent);
-      border: 2px solid #0f172a;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
       cursor: pointer;
     }
     input[type=range]::-moz-range-thumb {
@@ -320,117 +302,323 @@
       height: 16px;
       border-radius: 50%;
       background: var(--accent);
-      border: 2px solid #0f172a;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
       cursor: pointer;
     }
+
+    /* Hướng dẫn sử dụng ngay cột phải (lấp kín chiều cao cân đối cột trái) */
+    .guide-box {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+    }
+    .guide-grid {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      align-content: stretch;
+    }
+    @media (max-width: 520px) {
+      .guide-grid { grid-template-columns: 1fr; }
+    }
+    .guide-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 12.5px;
+      color: var(--text-sub);
+      min-width: 0;
+    }
+    .guide-ico { font-size: 19px; line-height: 1; flex-shrink: 0; }
+    .guide-item div { min-width: 0; }
+    .guide-item strong {
+      display: block;
+      font-size: 12.5px;
+      color: var(--text);
+      margin-bottom: 1px;
+    }
+
+    /* Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn) */
+    details.tech-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+      overflow: hidden;
+    }
+    details.tech-panel > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-sub);
+      user-select: none;
+    }
+    details.tech-panel > summary::-webkit-details-marker { display: none; }
+    details.tech-panel > summary:hover { background: var(--surface); color: var(--text); }
+    .summary-hint {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    details.tech-panel[open] .summary-hint::before { content: "Ẩn "; }
+    details.tech-panel:not([open]) .summary-hint::before { content: "Mở "; }
+    .tech-body {
+      border-top: 1px solid var(--border);
+      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 920px) {
+      .tech-body { grid-template-columns: 1fr; }
+    }
+    .tech-col { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .pill {
+      min-width: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+    .pill-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.35px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill b {
+      display: block;
+      margin-top: 2px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meters {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+    }
+    .meter-row { display: block; font-size: 13px; }
+    .meter-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+    .meter-name { font-weight: 600; color: var(--text); }
+    .meter-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .meter-val b { color: var(--accent); font-weight: 700; }
+    .meter-th { color: var(--muted); font-weight: 400; font-size: 12px; }
+    meter { width: 100%; height: 9px; border-radius: 999px; display: block; }
+    .diff-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 2px 0 4px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .diff-row b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; }
     .profile-row {
       display: grid;
-      grid-template-columns: 1fr 120px;
+      grid-template-columns: 1fr 116px;
       gap: 8px;
       align-items: center;
     }
-    input[type=text] { background: #0f172a; cursor: text; }
-    select { background: #0f172a; cursor: pointer; }
+    input[type=text] { background: #FFFFFF; cursor: text; }
+    select { background: #FFFFFF; cursor: pointer; }
   </style>
 </head>
 <body>
   <div class="shell">
     <header>
-      <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
+      <div class="title-wrap">
+        <h1>Điều khiển chuột bằng khuôn mặt</h1>
+        <span class="chip">100% không dùng tay</span>
+      </div>
       <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
     </header>
 
+    <!-- Chế độ mặc định (Người dùng thường - gọn khít 1 khung hình) -->
     <div class="grid">
-      <!-- Cột trái: Video 4:3 đầy khung & thông số -->
+      <!-- Cột trái: Camera 4:3 + Thanh trạng thái đời thường -->
       <div class="card">
         <div class="video-frame">
           <img src="/video_feed" alt="camera">
         </div>
-
-        <div class="metrics">
-          <div class="pill"><span class="pill-label">FPS</span><b id="fps">0.0</b></div>
-          <div class="pill"><span class="pill-label">Suy luận (ms)</span><b id="inf">0.0</b></div>
-          <div class="pill"><span class="pill-label">Cử chỉ</span><b id="ges">-</b></div>
-          <div class="pill"><span class="pill-label">Góc đầu (Yaw / Pitch)</span><b id="hp">0.0° / 0.0°</b></div>
+        <div class="status-bar">
+          <span class="status-main">
+            <span id="st_dot" class="dot idle"></span>
+            <span id="st_txt">Sẵn sàng</span>
+          </span>
+          <span id="st_ev" class="status-ev"></span>
         </div>
-
-        <div class="meters">
-          <label class="meter-row">
-            <span class="meter-head">
-              <span class="meter-name">EAR trái</span>
-              <span class="meter-val"><b id="el">0.000</b> <span class="meter-th">/ τ_EAR: <span id="el_th">0.180</span></span></span>
-            </span>
-            <meter id="mel" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
-          </label>
-          <label class="meter-row">
-            <span class="meter-head">
-              <span class="meter-name">EAR phải</span>
-              <span class="meter-val"><b id="er">0.000</b> <span class="meter-th">/ τ_EAR: <span id="er_th">0.180</span></span></span>
-            </span>
-            <meter id="mer" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
-          </label>
-          <div class="diff-row">
-            <span>Chênh lệch 2 mắt |EAR_L − EAR_R|</span>
-            <b id="ediff">0.000</b>
-          </div>
-          <label class="meter-row">
-            <span class="meter-head">
-              <span class="meter-name">MAR (Cuộn trang)</span>
-              <span class="meter-val"><b id="mr">0.000</b> <span class="meter-th">/ τ_MAR: <span id="mr_th">0.550</span></span></span>
-            </span>
-            <meter id="mmr" min="0" max="1" high="0.55" optimum="0.1"></meter>
-          </label>
-        </div>
-
         <div id="err"></div>
       </div>
 
-      <!-- Cột phải: Điều khiển, tham số & hồ sơ -->
+      <!-- Cột phải: Bật/Tắt + Thiết lập nhanh + 2 thanh trượt + Hướng dẫn -->
       <div class="card">
         <div class="actions">
-          <button id="tg" class="big off"><span class="dot"></span><span id="tg_txt">Điều khiển: TẮT (bấm để bật)</span></button>
-          <button id="cb">Hiệu chỉnh nhanh 10 giây</button>
+          <button id="tg" class="big off"><span class="dot"></span><span id="tg_txt">Bật điều khiển chuột</span></button>
+          <button id="cb">Thiết lập nhanh 10 giây</button>
           <div id="cal"></div>
         </div>
 
         <div class="section">
-          <div class="section-title">Cài đặt nhận diện & chuyển động</div>
           <label class="slider-row">
-            <span class="slider-head"><span>Độ nhạy</span><b id="v_s">1.35</b></span>
+            <span class="slider-head"><span>Tốc độ chuột</span><b id="v_s">1.35</b></span>
             <input type="range" id="s" min="0.5" max="3" step="0.05">
           </label>
           <label class="slider-row">
-            <span class="slider-head"><span>Độ làm mượt</span><b id="v_m">0.55</b></span>
+            <span class="slider-head"><span>Độ mượt</span><b id="v_m">0.55</b></span>
             <input type="range" id="m" min="0" max="1" step="0.01">
-          </label>
-          <label class="slider-row">
-            <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e">0.180</b></span>
-            <input type="range" id="e" min="0.10" max="0.40" step="0.005">
-          </label>
-          <label class="slider-row">
-            <span class="slider-head"><span>Thời gian giữ nháy (s)</span><b id="v_d">0.18</b></span>
-            <input type="range" id="d" min="0.10" max="0.40" step="0.01">
-          </label>
-          <label class="slider-row">
-            <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a">0.55</b></span>
-            <input type="range" id="a" min="0.30" max="0.90" step="0.01">
           </label>
         </div>
 
-        <div class="section">
-          <div class="section-title">Hồ sơ người dùng</div>
-          <div class="profile-row">
-            <select id="pl"></select>
-            <button id="ld">Nạp hồ sơ</button>
-          </div>
-          <div class="profile-row">
-            <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
-            <button id="sv">Lưu CSDL</button>
+        <div class="guide-box">
+          <div class="section-title">Hướng dẫn sử dụng (100% không dùng tay)</div>
+          <div class="guide-grid">
+            <div class="guide-item">
+              <span class="guide-ico">🎯</span>
+              <div><strong>Di chuyển đầu</strong>Xoay / nghiêng đầu để rê chuột</div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-ico">🖱️</span>
+              <div><strong>Click trái / đúp</strong>Nháy mắt trái 1 hoặc 2 lần</div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-ico">👆</span>
+              <div><strong>Click phải</strong>Nháy mắt phải 1 lần</div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-ico">↕️</span>
+              <div><strong>Cuộn trang</strong>Há miệng + ngẩng/cúi đầu</div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-ico">⏯️</span>
+              <div><strong>Tạm dừng / Bật lại</strong>Há miệng giữ thẳng 1,5 giây</div>
+            </div>
+            <div class="guide-item">
+              <span class="guide-ico">⚙️</span>
+              <div><strong>Thiết lập 10 giây</strong>Bấm khi đổi người / ánh sáng</div>
+            </div>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn) -->
+    <details class="tech-panel">
+      <summary>
+        <span>Chế độ kỹ thuật / Cài đặt nâng cao</span>
+        <span class="summary-hint">thông số ▾</span>
+      </summary>
+      <div class="tech-body">
+        <div class="tech-col">
+          <div class="metrics">
+            <div class="pill"><span class="pill-label">FPS</span><b id="fps">0.0</b></div>
+            <div class="pill"><span class="pill-label">Suy luận (ms)</span><b id="inf">0.0</b></div>
+            <div class="pill"><span class="pill-label">Cử chỉ</span><b id="ges">-</b></div>
+            <div class="pill"><span class="pill-label">Góc đầu (Yaw / Pitch)</span><b id="hp">0.0° / 0.0°</b></div>
+          </div>
+
+          <div class="meters">
+            <label class="meter-row">
+              <span class="meter-head">
+                <span class="meter-name">EAR trái</span>
+                <span class="meter-val"><b id="el">0.000</b> <span class="meter-th">/ τ_EAR: <span id="el_th">0.180</span></span></span>
+              </span>
+              <meter id="mel" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
+            </label>
+            <label class="meter-row">
+              <span class="meter-head">
+                <span class="meter-name">EAR phải</span>
+                <span class="meter-val"><b id="er">0.000</b> <span class="meter-th">/ τ_EAR: <span id="er_th">0.180</span></span></span>
+              </span>
+              <meter id="mer" min="0" max="0.5" low="0.18" optimum="0.45"></meter>
+            </label>
+            <div class="diff-row">
+              <span>Chênh lệch 2 mắt |EAR_L − EAR_R|</span>
+              <b id="ediff">0.000</b>
+            </div>
+            <label class="meter-row">
+              <span class="meter-head">
+                <span class="meter-name">MAR</span>
+                <span class="meter-val"><b id="mr">0.000</b> <span class="meter-th">/ τ_MAR: <span id="mr_th">0.550</span></span></span>
+              </span>
+              <meter id="mmr" min="0" max="1" high="0.55" optimum="0.1"></meter>
+            </label>
+          </div>
+        </div>
+
+        <div class="tech-col">
+          <div class="section">
+            <div class="section-title">Ngưỡng cử chỉ chi tiết</div>
+            <label class="slider-row">
+              <span class="slider-head"><span>Ngưỡng EAR</span><b id="v_e">0.180</b></span>
+              <input type="range" id="e" min="0.10" max="0.40" step="0.005">
+            </label>
+            <label class="slider-row">
+              <span class="slider-head"><span>Thời gian giữ nháy (s)</span><b id="v_d">0.13</b></span>
+              <input type="range" id="d" min="0.10" max="0.40" step="0.01">
+            </label>
+            <label class="slider-row">
+              <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a">0.55</b></span>
+              <input type="range" id="a" min="0.30" max="0.90" step="0.01">
+            </label>
+          </div>
+
+          <div class="section">
+            <div class="section-title">Hồ sơ người dùng</div>
+            <div class="profile-row">
+              <select id="pl"></select>
+              <button id="ld">Nạp hồ sơ</button>
+            </div>
+            <div class="profile-row">
+              <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
+              <button id="sv">Lưu CSDL</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
   </div>
 
   <script>
@@ -447,15 +635,41 @@
       d: ['dwell_time', 'dwell_time', 2],
       a: ['mar_th', 'mar_threshold', 2]
     };
+    const EV_TEXT = {
+      left_click: 'Click trái',
+      right_click: 'Click phải',
+      double_click: 'Nháy đúp',
+      pause: 'Đã tạm dừng',
+      resume: 'Đã bật lại'
+    };
     let active = false;
     let stateVersion = 0;
 
     function renderActive(on) {
       active = Boolean(on);
       $('tg').className = 'big ' + (active ? 'on' : 'off');
-      $('tg_txt').textContent = active ? 'Điều khiển: BẬT (bấm để tắt)' : 'Điều khiển: TẮT (bấm để bật)';
+      $('tg_txt').textContent = active ? 'Tạm dừng điều khiển' : 'Bật điều khiển chuột';
       $('hdr_dot').className = 'dot' + (active ? ' on' : '');
       $('hdr_txt').textContent = active ? 'Đang điều khiển' : 'Đang tạm dừng';
+    }
+
+    function friendlyStatus(s) {
+      if (!s.cam_ok) return ['warn', 'Đang chờ kết nối camera'];
+      if (s.calib && s.calib.running) return ['warn', 'Đang thiết lập nhanh...'];
+      if (!s.face || s.gesture === 'no_face') return ['warn', 'Chưa thấy khuôn mặt'];
+      if (s.gesture === 'failsafe') return ['off', 'Đã dừng an toàn (chạm góc màn hình)'];
+      if (!s.active) return ['idle', 'Đang tạm dừng'];
+      if (s.gesture === 'scroll') return ['on', 'Đang cuộn trang'];
+      if (s.gesture === 'mouth_hold') return ['warn', 'Giữ miệng để tạm dừng...'];
+      if (s.gesture === 'wink_left' || s.gesture === 'wink_right') return ['on', 'Đang nhận nháy mắt'];
+      return ['on', 'Đang điều khiển'];
+    }
+
+    function friendlyEvent(ev) {
+      if (!ev) return '';
+      if (ev.startsWith('scroll:+')) return 'Cuộn lên';
+      if (ev.startsWith('scroll:-')) return 'Cuộn xuống';
+      return EV_TEXT[ev] || '';
     }
 
     for (const k in sl) {
@@ -503,6 +717,15 @@
       const reqVer = stateVersion;
       fetch('/api/status').then(r => r.json()).then(s => {
         if (reqVer === stateVersion) renderActive(s.active);
+
+        // Thanh trạng thái đời thường cho người dùng
+        const [tone, label] = friendlyStatus(s);
+        $('st_dot').className = 'dot ' + tone;
+        $('st_txt').textContent = label;
+        $('st_ev').textContent = friendlyEvent(s.last_event);
+        $('err').textContent = s.error || (s.cam_ok ? '' : 'Chưa mở được camera');
+
+        // Phần kỹ thuật (trong <details>)
         $('fps').textContent = s.fps.toFixed(1);
         $('inf').textContent = s.infer_ms.toFixed(1);
         $('ges').textContent = s.last_event ? (s.gesture + ' (' + s.last_event + ')') : s.gesture;
@@ -511,22 +734,22 @@
         const earThR = +(s.ear_threshold_r ?? s.params.ear_threshold);
         const marTh = +s.params.mar_threshold;
         $('el').textContent = s.ear_l.toFixed(3);
-        $('el').style.color = s.ear_l < earThL ? '#f87171' : 'var(--accent)';
+        $('el').style.color = s.ear_l < earThL ? '#DC2626' : 'var(--accent)';
         $('el_th').textContent = earThL.toFixed(3);
         $('mel').value = s.ear_l;
         $('mel').low = earThL;
         $('er').textContent = s.ear_r.toFixed(3);
-        $('er').style.color = s.ear_r < earThR ? '#f87171' : 'var(--accent)';
+        $('er').style.color = s.ear_r < earThR ? '#DC2626' : 'var(--accent)';
         $('er_th').textContent = earThR.toFixed(3);
         $('mer').value = s.ear_r;
         $('mer').low = earThR;
         $('ediff').textContent = Math.abs(s.ear_l - s.ear_r).toFixed(3);
         $('mr').textContent = s.mar.toFixed(3);
-        $('mr').style.color = s.mar > marTh ? '#fbbf24' : 'var(--accent)';
+        $('mr').style.color = s.mar > marTh ? '#D97706' : 'var(--accent)';
         $('mr_th').textContent = marTh.toFixed(3);
         $('mmr').value = s.mar;
         $('mmr').high = marTh;
-        $('err').textContent = s.error || (s.cam_ok ? '' : 'Chưa mở được camera');
+
         for (const k in sl) {
           if (document.activeElement !== $(k) && s.params[sl[k][1]] !== undefined) {
             $(k).value = s.params[sl[k][1]];
