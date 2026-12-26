@@ -207,7 +207,8 @@ class VisionWorker(threading.Thread):
     def start_calibration(self):
         with self.lock:
             self._calib = {"t0": time.perf_counter(), "neutral": [], "gaze0": [], "mar0": [], "pose_px": [],
-                           "ear": [], "ear_l": [], "ear_r": [], "ear_close": [], "mar": []}
+                           "ear": [], "ear_l": [], "ear_r": [], "ear_close": [],
+                           "ear_close_l": [], "ear_close_r": [], "mar": []}
             self._calib_msg = ""
             self.active = False
 
@@ -338,6 +339,8 @@ class VisionWorker(threading.Thread):
             c["ear_r"].append(ear_r)
         elif e < n + eo + ec:
             c["ear_close"].append(min(ear_l, ear_r))
+            c["ear_close_l"].append(ear_l)
+            c["ear_close_r"].append(ear_r)
         elif e < total:
             c["mar"].append(mar)
         if e >= total:
@@ -365,29 +368,63 @@ class VisionWorker(threading.Thread):
         if len(c.get("gaze0", [])) >= 5:
             self._gaze_neutral = tuple(float(v) for v in np.mean(c["gaze0"], axis=0))
         ear_open = float(np.mean(c["ear"]))
-        tau_ear = config.TAU_EAR_FACTOR * ear_open
+        tau_base = config.TAU_EAR_FACTOR * ear_open
+        tau_ear = tau_base
         msg = "Xong: EAR_open=%.3f" % ear_open
-        if len(c.get("ear_close", [])) >= 5:
-            ear_closed = float(np.percentile(c["ear_close"], 20))
-            msg += ", EAR_closed=%.3f" % ear_closed
-            if ear_open - ear_closed < 0.05:
+        has_per_eye = (
+            len(c.get("ear_l", [])) >= 5 and len(c.get("ear_r", [])) >= 5
+            and len(c.get("ear_close_l", [])) >= 5 and len(c.get("ear_close_r", [])) >= 5
+        )
+        ear_closed = float(np.percentile(c["ear_close"], 20)) if len(c.get("ear_close", [])) >= 5 else None
+        if has_per_eye:
+            el0, er0 = float(np.mean(c["ear_l"])), float(np.mean(c["ear_r"]))
+            el_c = float(np.percentile(c["ear_close_l"], 15))
+            er_c = float(np.percentile(c["ear_close_r"], 15))
+
+            def _bal_tau(o_val, c_val):
+                # Giữ ngưỡng cân bằng ~0.48 giữa EAR_open và EAR_closed, không quá thấp sát EAR_closed
+                t_def = config.TAU_EAR_FACTOR * o_val
+                if o_val - c_val >= 0.04:
+                    return float(np.clip(max(t_def, c_val + 0.48 * (o_val - c_val)), 0.10, 0.36))
+                return float(np.clip(t_def, 0.10, 0.36))
+
+            tl_new = _bal_tau(el0, el_c)
+            tr_new = _bal_tau(er0, er_c)
+            tau_ear = (tl_new + tr_new) / 2.0
+            if tau_ear > 1e-6:
+                self._ear_ratio = (float(np.clip(tl_new / tau_ear, 0.6, 1.4)),
+                                   float(np.clip(tr_new / tau_ear, 0.6, 1.4)))
+            if ear_closed is not None:
+                msg += ", EAR_closed=%.3f" % ear_closed
+            if ear_closed is not None and ear_open - ear_closed < 0.05:
                 msg += ", tau_EAR=%.3f (Cảnh báo: chênh lệch mở/nhắm mắt nhỏ: EAR_closed=%.3f)" % (tau_ear, ear_closed)
-            elif tau_ear <= ear_closed + 0.01:
-                tau_ear = float(np.clip(ear_closed + 0.45 * (ear_open - ear_closed), 0.12, 0.35))
+            elif tau_ear > tau_base + 0.005:
                 msg += ", tau_EAR=%.3f (đã tự chỉnh cho mắt nhỏ/kính)" % tau_ear
             else:
                 msg += ", tau_EAR=%.3f" % tau_ear
+            if abs(tl_new - tr_new) >= 0.015:
+                msg += " (riêng L=%.3f, R=%.3f)" % (tl_new, tr_new)
         else:
-            msg += ", tau_EAR=%.3f" % tau_ear
+            if ear_closed is not None:
+                msg += ", EAR_closed=%.3f" % ear_closed
+                if ear_open - ear_closed < 0.05:
+                    msg += ", tau_EAR=%.3f (Cảnh báo: chênh lệch mở/nhắm mắt nhỏ: EAR_closed=%.3f)" % (tau_ear, ear_closed)
+                elif tau_ear <= ear_closed + 0.01:
+                    tau_ear = float(np.clip(ear_closed + 0.48 * (ear_open - ear_closed), 0.10, 0.36))
+                    msg += ", tau_EAR=%.3f (đã tự chỉnh cho mắt nhỏ/kính)" % tau_ear
+                else:
+                    msg += ", tau_EAR=%.3f" % tau_ear
+            else:
+                msg += ", tau_EAR=%.3f" % tau_ear
+            if ear_open > 1e-6 and len(c.get("ear_l", [])) >= 5 and len(c.get("ear_r", [])) >= 5:
+                el0, er0 = float(np.mean(c["ear_l"])), float(np.mean(c["ear_r"]))
+                self._ear_ratio = (float(np.clip(el0 / ear_open, 0.6, 1.4)),
+                                   float(np.clip(er0 / ear_open, 0.6, 1.4)))
+                if abs(el0 - er0) >= 0.02:
+                    tl, tr = self._eye_thresholds({"ear_threshold": tau_ear})
+                    msg += " (riêng L=%.3f, R=%.3f)" % (tl, tr)
         upd = {"neutral_yaw": float(yaw0), "neutral_pitch": float(pitch0),
                "ear_threshold": tau_ear}
-        if ear_open > 1e-6 and len(c.get("ear_l", [])) >= 5 and len(c.get("ear_r", [])) >= 5:
-            el0, er0 = float(np.mean(c["ear_l"])), float(np.mean(c["ear_r"]))
-            self._ear_ratio = (float(np.clip(el0 / ear_open, 0.6, 1.4)),
-                               float(np.clip(er0 / ear_open, 0.6, 1.4)))
-            if abs(el0 - er0) >= 0.02:
-                tl, tr = self._eye_thresholds({"ear_threshold": tau_ear})
-                msg += " (riêng L=%.3f, R=%.3f)" % (tl, tr)
         if len(c["mar"]) >= 5 and len(c["mar0"]) >= 5:
             base, peak = float(np.median(c["mar0"])), float(np.max(c["mar"]))
             if peak - base > config.TAU_MAR_MIN_RISE:
@@ -514,7 +551,21 @@ class VisionWorker(threading.Thread):
                         status = "failsafe"
                         print("[Mouse] dừng điều khiển:", type(e).__name__)
             else:
-                status = "paused"
+                _, hy = geometry.head_vec(yaw, pitch, p)
+                if self.engine.update_paused(now, ear_l, ear_r, mar, hy, p):
+                    self.active = True
+                    self._reset_filters()
+                    self._last_c = None
+                    self.mouse.reset_motion()
+                    # Giữ mouth_pause_sent=True tới khi người dùng khép miệng tránh tắt ngược ngay khung kế
+                    self.engine.wink = {"L": None, "R": None}
+                    self.engine.bad = {"L": False, "R": False}
+                    self.engine.pending_t = None
+                    self.engine.second_started = False
+                    events.append("resume")
+                    status = "idle"
+                else:
+                    status = "paused"
         if self._stream_clients > 0:
             self._draw(
                 frame, px, yaw=yaw, pitch=pitch,

@@ -34,7 +34,7 @@ DEFAULTS = {                 # [BC]
     "smoothing_factor": 0.55,
     "yaw_max": 18.0,
     "pitch_max": 14.0,
-    "dwell_time": 0.18,
+    "dwell_time": 0.13,
     "gaze_alpha": 0.0,
 }
 
@@ -56,11 +56,12 @@ WINK_RELEASE_HYST = 0.01     # [CHƯA XÁC NHẬN] độ trễ nhả mí tránh 
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
 BOTH_CLOSED_IGNORE_S = 0.8   # [BC] nhắm 2 mắt < 0.8 s: bỏ qua
-PAUSE_BY_EYES_ENABLED = True # [CHƯA XÁC NHẬN] đặt False để chỉ bật/tắt bằng nút web
-PAUSE_HOLD_S = 3.5           # [CHƯA XÁC NHẬN] tăng từ 2.0 s -> 3.5 s tránh tự tắt oan khi dùng
+PAUSE_BY_EYES_ENABLED = False # [CHƯA XÁC NHẬN] tắt pause bằng mắt; dùng há miệng giữ thẳng 1.5s (100% hands-free)
+MOUTH_PAUSE_HOLD_S = 1.5     # [CHƯA XÁC NHẬN] há miệng rõ giữ thẳng đầu 1.5s để tạm dừng / tiếp tục
+PAUSE_HOLD_S = 3.5           # [CHƯA XÁC NHẬN] dự phòng khi bật lại PAUSE_BY_EYES_ENABLED
 PAUSE_DEEP_FACTOR = 0.70     # [CHƯA XÁC NHẬN] cả 2 mắt phải tụt sâu < 0.70 * tau_EAR mới tính nhắm chặt pause
 DOUBLE_CLICK_ENABLED = True  # [RS] False = click trái thực hiện ngay, không chờ nháy đúp
-FREEZE_AFTER_REOPEN_S = 0.05  # [CHƯA XÁC NHẬN] giữ con trỏ ngắn sau khi mở mắt/khép miệng (trước: 0.15 s gây khựng)
+FREEZE_AFTER_REOPEN_S = 0.04  # [CHƯA XÁC NHẬN] nhả con trỏ mượt gần như tức thì sau khi mở mắt/khép miệng
 SCROLL_DEADZONE = 0.15       # [CHƯA XÁC NHẬN] mức ngẩng/cúi (chuẩn hóa) để bắt đầu cuộn
 SCROLL_STEP = 3              # [CHƯA XÁC NHẬN] số nấc cuộn mỗi lần
 SCROLL_INTERVAL_S = 0.05     # [CHƯA XÁC NHẬN] khoảng cách giữa hai lần cuộn

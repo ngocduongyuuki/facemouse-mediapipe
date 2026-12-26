@@ -178,15 +178,17 @@ def test_physiological_blink_ignored():
 
 
 def test_pause_on_two_seconds_closed():
-    # Mắt mở hơi nhỏ / nhắm nông (0.17 >= 0.70 * 0.20 = 0.14) giữ 4.0 s -> KHÔNG tự tắt
-    evs_shallow, _, _ = run([s(0.5, OPEN), s(4.0, (0.17, 0.17, 0.1, 0.0)), s(0.5, OPEN)])
-    assert evs_shallow == [], evs_shallow
-    # Nhắm chặt 2 mắt 2.0 s (< 3.5 s) -> chưa pause
-    evs_short, _, _ = run([s(0.5, OPEN), s(2.0, BOTH), s(0.5, OPEN)])
-    assert evs_short == [], evs_short
-    # Nhắm chặt 2 mắt 3.8 s (>= 3.5 s) -> pause
-    evs, _, _ = run([s(0.5, OPEN), s(3.8, BOTH), s(0.5, OPEN)])
-    assert names(evs) == ["pause"], evs
+    # Nhắm 2 mắt hoặc EAR <= 0.01 (mờ/mất landmark) KHÔNG tự tắt vì đã chuyển sang há miệng 1.5s
+    evs_eyes, _, _ = run([s(0.5, OPEN), s(4.0, BOTH), s(0.5, OPEN)])
+    assert evs_eyes == [], evs_eyes
+    evs_zero, _, _ = run([s(0.5, OPEN), s(2.5, (0.0, 0.0, 0.9, 0.0)), s(0.5, OPEN)])
+    assert evs_zero == [], evs_zero
+    # Há miệng cuộn trang (pitch_n = 0.5) trong 2.0 s -> chỉ cuộn, KHÔNG phát pause
+    evs_scroll, _, _ = run([s(0.2, OPEN), s(2.0, (0.3, 0.3, 0.9, 0.5)), s(0.5, OPEN)])
+    assert evs_scroll and all(e.startswith("scroll:-") for e in names(evs_scroll)), evs_scroll
+    # Há miệng rõ giữ thẳng đầu 1.7 s (>= 1.5 s) -> phát đúng 1 sự kiện pause
+    evs_pause, _, _ = run([s(0.3, OPEN), s(1.7, (0.3, 0.3, 0.9, 0.0)), s(0.5, (0.3, 0.3, 0.9, 0.0)), s(0.3, OPEN)])
+    assert names(evs_pause) == ["pause"], evs_pause
 
 
 def test_too_short_or_too_long_wink_ignored():
@@ -734,6 +736,32 @@ def test_calibration_builds_and_saves_head_model():
             assert w2._head_model is not None and np.allclose(w2._head_model, w._head_model)
     finally:
         config.HEAD_POSE_METHOD = old
+
+
+def test_hands_free_resume_from_paused_state():
+    from vision import VisionWorker
+    w = VisionWorker(dry_run=True)
+    assert w.active is False
+    frame0 = np.zeros((H, W, 3), np.uint8)
+    t = 0.0
+    # Há miệng giữ thẳng đầu 1.7s từ trạng thái paused -> tự bật active=True
+    for _ in range(int(1.7 / DT)):
+        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
+        t += DT
+    assert w.active is True, "Há miệng 1.5s phải tự tiếp tục từ paused"
+    # Giữ miệng mở thêm 0.4s -> KHÔNG bị tắt ngược lại
+    for _ in range(int(0.4 / DT)):
+        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
+        t += DT
+    assert w.active is True, "Giữ miệng mở tiếp không được tắt ngược lại"
+    # Khép miệng 0.3s rồi há miệng 1.7s -> tự tạm dừng về active=False
+    for _ in range(int(0.3 / DT)):
+        w._process(frame0.copy(), _R(face_px(mouth_open=False)), t)
+        t += DT
+    for _ in range(int(1.7 / DT)):
+        w._process(frame0.copy(), _R(face_px(mouth_open=True)), t)
+        t += DT
+    assert w.active is False, "Há miệng giữ thẳng 1.5s phải tự tạm dừng"
 
 
 if __name__ == "__main__":

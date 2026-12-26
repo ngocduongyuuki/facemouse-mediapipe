@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <title>Điều khiển chuột bằng khuôn mặt</title>
+  <title>Điều khiển chuột bằng cử chỉ khuôn mặt</title>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
     :root {
@@ -26,61 +26,47 @@
       --danger: #DC2626;
     }
     * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      margin: 0;
-      padding: 12px 18px 16px 18px;
+      padding: 14px 18px 18px 18px;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.4;
+      line-height: 1.45;
       min-height: 100vh;
     }
     .shell {
-      max-width: 1240px;
+      width: 100%;
+      max-width: 1560px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
 
-    /* Header */
+    /* Header sạch gọn */
     header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 11px 18px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 14px;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
-    .title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
     header h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 19px;
       font-weight: 700;
       color: var(--text);
       letter-spacing: -0.2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .chip {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: #EFF6FF;
-      color: var(--accent);
-      border: 1px solid #BFDBFE;
-      white-space: nowrap;
-      flex-shrink: 0;
     }
     .badge {
       display: inline-flex;
@@ -110,50 +96,74 @@
     .dot.warn { background: #D97706; }
     .dot.idle { background: #64748B; }
 
-    /* Lưới chính 2 cột cân đối */
+    /* Lưới chính Responsive: 3 cột (>=1200px) -> 2 cột + Hồ sơ trải ngang (768-1199px) -> 1 cột (<768px) */
     .grid {
       display: grid;
-      grid-template-columns: 1.18fr 1fr;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.05fr) minmax(260px, 0.72fr);
       gap: 14px;
       align-items: stretch;
     }
-    @media (max-width: 920px) {
-      .grid { grid-template-columns: 1fr; }
+    @media (max-width: 1199px) {
+      .grid {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      }
+      .profile-card {
+        grid-column: 1 / -1;
+      }
+      .profile-groups {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
     }
+    @media (max-width: 767px) {
+      body { padding: 10px 12px 14px 12px; }
+      header h1 { font-size: 17px; }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .profile-card { grid-column: auto; }
+      .profile-groups { grid-template-columns: 1fr; }
+    }
+
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 14px;
+      padding: 15px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 12px;
       box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
       min-width: 0;
     }
 
-    /* Cột trái: Camera & Thanh trạng thái thân thiện */
+    /* Cột 1: Camera giữ đúng tỷ lệ 4:3 + thanh trạng thái đời thường */
     .video-frame {
       width: 100%;
       flex: 1 1 auto;
-      min-height: 260px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid var(--border);
       background: #E2E8F0;
-      aspect-ratio: 4 / 3;
     }
     .video-frame img {
       width: 100%;
-      height: 100%;
+      height: auto;
+      max-height: 62vh;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
       display: block;
-      object-fit: cover;
     }
     .status-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
       padding: 10px 14px;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -167,9 +177,6 @@
       font-weight: 700;
       color: var(--text);
       min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .status-ev {
       font-size: 12.5px;
@@ -194,14 +201,14 @@
     }
     #err:empty { display: none; }
 
-    /* Cột phải: Điều khiển + 2 thanh trượt + Hướng dẫn */
-    .actions { display: flex; flex-direction: column; gap: 8px; }
+    /* Cột 2: Nút điều khiển + 2 thanh trượt + Hướng dẫn */
+    .actions { display: flex; flex-direction: column; gap: 9px; }
     button, select, input[type=text] {
       width: 100%;
       font-family: inherit;
       font-size: 14px;
       font-weight: 600;
-      padding: 9px 12px;
+      padding: 10px 12px;
       border-radius: 10px;
       border: 1px solid var(--border-strong);
       background: var(--card);
@@ -240,7 +247,7 @@
     }
     #cb:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
     #cal {
-      padding: 7px 11px;
+      padding: 8px 11px;
       border-radius: 9px;
       background: var(--warn-bg);
       border: 1px solid var(--warn-border);
@@ -254,10 +261,11 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 11px 13px;
+      padding: 12px 13px;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 10px;
+      min-width: 0;
     }
     .section-title {
       font-size: 11px;
@@ -266,7 +274,7 @@
       letter-spacing: 0.45px;
       color: var(--muted);
     }
-    .slider-row { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; }
     .slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .slider-head span { font-weight: 500; color: var(--text); }
     .slider-head b {
@@ -307,17 +315,16 @@
       cursor: pointer;
     }
 
-    /* Hướng dẫn sử dụng ngay cột phải (lấp kín chiều cao cân đối cột trái) */
+    /* Hướng dẫn sử dụng */
     .guide-box {
       flex: 1 1 auto;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 9px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 11px 13px;
+      padding: 12px 13px;
     }
     .guide-grid {
       flex: 1 1 auto;
@@ -326,14 +333,14 @@
       gap: 8px;
       align-content: stretch;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 480px) {
       .guide-grid { grid-template-columns: 1fr; }
     }
     .guide-item {
       display: flex;
       align-items: center;
       gap: 9px;
-      padding: 8px 10px;
+      padding: 9px 10px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 9px;
@@ -341,13 +348,53 @@
       color: var(--text-sub);
       min-width: 0;
     }
-    .guide-ico { font-size: 19px; line-height: 1; flex-shrink: 0; }
+    .guide-ico { font-size: 18px; line-height: 1; flex-shrink: 0; }
     .guide-item div { min-width: 0; }
     .guide-item strong {
       display: block;
       font-size: 12.5px;
       color: var(--text);
       margin-bottom: 1px;
+    }
+
+    /* Cột 3: Thẻ độc lập Hồ sơ người dùng */
+    .profile-card { justify-content: flex-start; }
+    .profile-head {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .profile-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .profile-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .profile-groups {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .profile-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-sub);
+    }
+    input[type=text] { background: #FFFFFF; cursor: text; }
+    select { background: #FFFFFF; cursor: pointer; }
+    #sv {
+      background: #0F172A;
+      border-color: #0F172A;
+      color: #FFFFFF;
+    }
+    #sv:hover:not(:disabled) {
+      background: #1E293B;
+      border-color: #1E293B;
     }
 
     /* Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn) */
@@ -364,7 +411,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 11px 16px;
+      gap: 10px;
+      padding: 11px 18px;
       font-size: 13.5px;
       font-weight: 700;
       color: var(--text-sub);
@@ -372,18 +420,14 @@
     }
     details.tech-panel > summary::-webkit-details-marker { display: none; }
     details.tech-panel > summary:hover { background: var(--surface); color: var(--text); }
-    .summary-hint {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--muted);
-    }
+    .summary-hint { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
     details.tech-panel[open] .summary-hint::before { content: "Ẩn "; }
     details.tech-panel:not([open]) .summary-hint::before { content: "Mở "; }
     .tech-body {
       border-top: 1px solid var(--border);
-      padding: 14px 16px;
+      padding: 14px 18px;
       display: grid;
-      grid-template-columns: 1.15fr 1fr;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
       gap: 16px;
     }
     @media (max-width: 920px) {
@@ -456,29 +500,18 @@
       border-bottom: 1px solid var(--border);
     }
     .diff-row b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; }
-    .profile-row {
-      display: grid;
-      grid-template-columns: 1fr 116px;
-      gap: 8px;
-      align-items: center;
-    }
-    input[type=text] { background: #FFFFFF; cursor: text; }
-    select { background: #FFFFFF; cursor: pointer; }
   </style>
 </head>
 <body>
   <div class="shell">
     <header>
-      <div class="title-wrap">
-        <h1>Điều khiển chuột bằng khuôn mặt</h1>
-        <span class="chip">100% không dùng tay</span>
-      </div>
+      <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
       <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
     </header>
 
-    <!-- Chế độ mặc định (Người dùng thường - gọn khít 1 khung hình) -->
+    <!-- Lưới chính Responsive 3 cột: Camera | Điều khiển & Hướng dẫn | Hồ sơ người dùng -->
     <div class="grid">
-      <!-- Cột trái: Camera 4:3 + Thanh trạng thái đời thường -->
+      <!-- Cột 1: Camera & Thanh trạng thái đời thường -->
       <div class="card">
         <div class="video-frame">
           <img src="/video_feed" alt="camera">
@@ -493,7 +526,7 @@
         <div id="err"></div>
       </div>
 
-      <!-- Cột phải: Bật/Tắt + Thiết lập nhanh + 2 thanh trượt + Hướng dẫn -->
+      <!-- Cột 2: Điều khiển chính, 2 thanh trượt đơn giản & Hướng dẫn sử dụng -->
       <div class="card">
         <div class="actions">
           <button id="tg" class="big off"><span class="dot"></span><span id="tg_txt">Bật điều khiển chuột</span></button>
@@ -542,9 +575,29 @@
           </div>
         </div>
       </div>
+
+      <!-- Cột 3: Thẻ độc lập Hồ sơ người dùng -->
+      <div class="card profile-card">
+        <div class="profile-head">
+          <h2>Hồ sơ người dùng</h2>
+          <p class="profile-desc">Lưu và nạp nhanh các thông số đã thiết lập cho từng người dùng.</p>
+        </div>
+        <div class="profile-groups">
+          <div class="section">
+            <span class="profile-label">Chọn hồ sơ đã lưu</span>
+            <select id="pl"></select>
+            <button id="ld">Nạp hồ sơ</button>
+          </div>
+          <div class="section">
+            <span class="profile-label">Lưu cấu hình hiện tại</span>
+            <input type="text" id="pn" value="default" placeholder="Nhập tên hồ sơ">
+            <button id="sv">Lưu hồ sơ</button>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn) -->
+    <!-- Khối kỹ thuật / Cài đặt nâng cao (mặc định thu gọn, không chứa Hồ sơ) -->
     <details class="tech-panel">
       <summary>
         <span>Chế độ kỹ thuật / Cài đặt nâng cao</span>
@@ -603,18 +656,6 @@
               <span class="slider-head"><span>Ngưỡng MAR</span><b id="v_a">0.55</b></span>
               <input type="range" id="a" min="0.30" max="0.90" step="0.01">
             </label>
-          </div>
-
-          <div class="section">
-            <div class="section-title">Hồ sơ người dùng</div>
-            <div class="profile-row">
-              <select id="pl"></select>
-              <button id="ld">Nạp hồ sơ</button>
-            </div>
-            <div class="profile-row">
-              <input type="text" id="pn" value="default" placeholder="Tên hồ sơ">
-              <button id="sv">Lưu CSDL</button>
-            </div>
           </div>
         </div>
       </div>
