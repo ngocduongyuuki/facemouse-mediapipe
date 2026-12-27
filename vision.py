@@ -1,5 +1,6 @@
 """Luồng thị giác máy tính: camera -> tiền xử lý -> MediaPipe -> đặc trưng -> lọc -> cử chỉ -> chuột -> khung hình JPEG."""
 import csv
+import math
 import os
 import threading
 import time
@@ -302,6 +303,52 @@ class VisionWorker(threading.Thread):
         self.gate = MotionGate(config.GATE_MOVE_DEG, config.GATE_MOVE_SPEED, config.GATE_STOP_SPEED,
                                config.GATE_STOP_S, config.GATE_WIN_S, config.GATE_OFFSET_TAU_S,
                                config.GATE_REARM_S, config.GATE_REARM_DEG, config.GATE_REARM_SPEED)
+        self._pose_prev = None
+        self._accel_prev_in = None
+        self._accel_eff = None
+        self._accel_factor = 1.0
+
+    @staticmethod
+    def adaptive_accel_factor(speed):
+        """Nội suy mượt (smoothstep) hệ số tốc độ thích nghi theo vận tốc góc đầu (°/s)."""
+        if not config.ADAPTIVE_ACCEL_ENABLED:
+            return 1.0
+        slow = float(config.ACCEL_SLOW_SPEED)
+        fast = float(config.ACCEL_FAST_SPEED)
+        fmin = float(config.ACCEL_MIN_FACTOR)
+        if fast <= slow:
+            return 1.0 if speed >= fast else fmin
+        u = float(np.clip((float(speed) - slow) / (fast - slow), 0.0, 1.0))
+        s = u * u * (3.0 - 2.0 * u)
+        return fmin + (1.0 - fmin) * s
+
+    def _apply_adaptive_accel(self, in_yaw, in_pitch, speed, dt, p):
+        """Giảm tốc mịn khi quay đầu chậm, hòa tan dần độ lệch khi quay nhanh để không kẹt neo."""
+        factor = self.adaptive_accel_factor(speed)
+        self._accel_factor = factor
+        in_y, in_p = float(in_yaw), float(in_pitch)
+        if not config.ADAPTIVE_ACCEL_ENABLED or self._accel_eff is None or self._accel_prev_in is None:
+            self._accel_prev_in = (in_y, in_p)
+            self._accel_eff = (in_y, in_p)
+            return self._accel_eff
+        eff_y = self._accel_eff[0] + (in_y - self._accel_prev_in[0]) * factor
+        eff_p = self._accel_eff[1] + (in_p - self._accel_prev_in[1]) * factor
+        slow = float(config.ACCEL_SLOW_SPEED)
+        fast = float(config.ACCEL_FAST_SPEED)
+        u = float(np.clip((float(speed) - slow) / max(fast - slow, 1e-6), 0.0, 1.0))
+        if u > 0.0 and dt > 0.0:
+            recenter = 1.0 - math.exp(-dt * u / 0.6)
+            eff_y += (in_y - eff_y) * recenter
+            eff_p += (in_p - eff_p) * recenter
+        sens = max(abs(float(p.get("sensitivity", 1.0))), 1e-3)
+        span_y = abs(float(p.get("yaw_max", 18.0))) / sens
+        span_p = abs(float(p.get("pitch_max", 14.0))) / sens
+        ny, np0 = float(p.get("neutral_yaw", 0.0)), float(p.get("neutral_pitch", 0.0))
+        eff_y = float(np.clip(eff_y, ny - span_y, ny + span_y))
+        eff_p = float(np.clip(eff_p, np0 - span_p, np0 + span_p))
+        self._accel_prev_in = (in_y, in_p)
+        self._accel_eff = (eff_y, eff_p)
+        return self._accel_eff
 
     # ---------- mô hình đầu 3D cá nhân ----------
     def _load_head_model(self):
@@ -558,6 +605,12 @@ class VisionWorker(threading.Thread):
         self.oe_yaw.mincutoff = self.oe_pitch.mincutoff = mc
         yaw = self.oe_yaw.filter(pose[0], now)
         pitch = self.oe_pitch.filter(pose[1], now)
+        if self._pose_prev is None:
+            dt_pose, pose_speed = 0.0, 0.0
+        else:
+            dt_pose = max(now - self._pose_prev[0], 1e-4)
+            pose_speed = math.hypot(yaw - self._pose_prev[1], pitch - self._pose_prev[2]) / dt_pose
+        self._pose_prev = (now, yaw, pitch)
         self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar, yaw=yaw, pitch=pitch)
         events, status = [], "idle"
         with self.lock:
@@ -580,12 +633,17 @@ class VisionWorker(threading.Thread):
                     if self._last_c is None:
                         self.leash.reset()
                         self.gate.reset()
+                        self._accel_prev_in = None
+                        self._accel_eff = None
                     if config.CURSOR_HOLD_MODE == "gate":
                         gyaw, gpitch = self.gate.update(yaw, pitch, now)   # khóa khi đầu không chủ động đi
-                        cx, cy = geometry.head_vec(gyaw, gpitch, p)
+                        ayaw, apitch = self._apply_adaptive_accel(gyaw, gpitch, pose_speed, dt_pose, p)
+                        cx, cy = geometry.head_vec(ayaw, apitch, p)
                         self._last_c = geometry.cursor_vec(cx, cy, gx, gy, p["gaze_alpha"])
                     else:
-                        c = geometry.cursor_vec(hx, hy, gx, gy, p["gaze_alpha"])
+                        ayaw, apitch = self._apply_adaptive_accel(yaw, pitch, pose_speed, dt_pose, p)
+                        ahx, ahy = geometry.head_vec(ayaw, apitch, p)
+                        c = geometry.cursor_vec(ahx, ahy, gx, gy, p["gaze_alpha"])
                         self._last_c = self.leash.update(c[0], c[1], now)   # vùng chết mềm + khóa dừng
                     x, y = geometry.map_to_screen(self._last_c[0], self._last_c[1], p["sensitivity"], *self.mouse.size)
                     try:

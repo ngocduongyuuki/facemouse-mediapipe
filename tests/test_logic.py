@@ -1127,6 +1127,39 @@ def test_motion_gate_easier_follow_up_after_stop_but_still_locks():
         tail = o[o[:, 0] > 3.0]
         assert np.ptp(tail[:, 1]) < 0.3, (seed, np.ptp(tail[:, 1]))
 
+def test_adaptive_accel_slow_fine_and_fast_normal():
+    from vision import VisionWorker
+    # Kiểm tra đường cong smoothstep
+    f0 = VisionWorker.adaptive_accel_factor(0.0)
+    fs = VisionWorker.adaptive_accel_factor(config.ACCEL_SLOW_SPEED)
+    fm = VisionWorker.adaptive_accel_factor((config.ACCEL_SLOW_SPEED + config.ACCEL_FAST_SPEED) / 2.0)
+    ff = VisionWorker.adaptive_accel_factor(config.ACCEL_FAST_SPEED)
+    fh = VisionWorker.adaptive_accel_factor(config.ACCEL_FAST_SPEED + 22.0)
+    assert abs(f0 - config.ACCEL_MIN_FACTOR) < 1e-9
+    assert abs(fs - config.ACCEL_MIN_FACTOR) < 1e-9
+    assert abs(fm - (config.ACCEL_MIN_FACTOR + 1.0) / 2.0) < 1e-9
+    assert abs(ff - 1.0) < 1e-9 and abs(fh - 1.0) < 1e-9
+    assert fs < fm < ff
+
+    # Quay chậm gần ACCEL_SLOW_SPEED -> biên độ đầu ra giảm xuống ~ACCEL_MIN_FACTOR (0.35x)
+    w = VisionWorker(dry_run=True)
+    p = dict(config.DEFAULTS)
+    y0, _ = w._apply_adaptive_accel(0.0, 0.0, 0.0, 0.0, p)
+    for k in range(1, 31):
+        y_slow, _ = w._apply_adaptive_accel(k * (1.5 * DT), 0.0, 1.5, DT, p)
+    raw_slow = 30 * (1.5 * DT)
+    assert abs((y_slow - y0) - raw_slow * config.ACCEL_MIN_FACTOR) < 1e-6, (y_slow, raw_slow)
+
+    # Quay nhanh >= ACCEL_FAST_SPEED -> bám đủ biên độ, không bị kẹt neo khi đổi chiều
+    for k in range(1, 21):
+        y_fast, _ = w._apply_adaptive_accel(raw_slow + k * 0.5, 0.0, 25.0, DT, p)
+    target = raw_slow + 20 * 0.5
+    assert abs(y_fast - target) < 0.8, (y_fast, target)
+    for k in range(1, 31):
+        y_back, _ = w._apply_adaptive_accel(target - k * 0.4, 0.0, 25.0, DT, p)
+    assert abs(y_back - (target - 30 * 0.4)) < 0.5, (y_back, target - 30 * 0.4)
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

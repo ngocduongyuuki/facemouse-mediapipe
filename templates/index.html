@@ -633,42 +633,7 @@
     }
     .diff-row b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; }
 
-    /* Thanh đếm ngược 1.5s, Toast góc camera, Nút âm thanh & Nút xóa hồ sơ */
-    .hdr-right {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-    .icon-btn {
-      width: 34px;
-      height: 34px;
-      padding: 0;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text-sub);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .icon-btn:hover:not(:disabled) {
-      border-color: #93C5FD;
-      background: #EFF6FF;
-      color: var(--accent);
-    }
-    .icon-btn.muted { color: var(--muted); opacity: 0.78; }
-    .icon-btn svg {
-      width: 17px;
-      height: 17px;
-      display: block;
-      fill: none;
-      stroke: currentColor;
-      stroke-width: 1.75;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
+    /* Thanh đếm ngược 1.5s, Toast góc camera & Nút xóa hồ sơ */
     .video-frame { position: relative; }
     .cam-toast {
       position: absolute;
@@ -723,13 +688,7 @@
   <div class="shell">
     <header>
       <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
-      <div class="hdr-right">
-        <button id="sound_btn" type="button" class="icon-btn" title="Bật/tắt âm thanh xác nhận" aria-label="Bật hoặc tắt âm thanh">
-          <svg id="ico_snd_on" viewBox="0 0 24 24" width="17" height="17"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-          <svg id="ico_snd_off" viewBox="0 0 24 24" width="17" height="17" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
-        </button>
-        <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
-      </div>
+      <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
     </header>
 
     <!-- Lưới chính 3 cột có thanh kéo giãn: Camera | Điều khiển & Hướng dẫn | Hồ sơ người dùng -->
@@ -936,52 +895,6 @@
     let lastEventSeq = null;
     let toastTimer = null;
 
-    // ---- Âm thanh xác nhận (Web Audio API) ----
-    const SOUND_KEY = 'facemouse_sound_v1';
-    let soundOn = true;
-    try {
-      const sv = localStorage.getItem(SOUND_KEY);
-      if (sv === '0') soundOn = false;
-    } catch (e) {}
-    let audioCtx = null;
-
-    function renderSoundBtn() {
-      $('sound_btn').classList.toggle('muted', !soundOn);
-      $('ico_snd_on').style.display = soundOn ? 'block' : 'none';
-      $('ico_snd_off').style.display = soundOn ? 'none' : 'block';
-      $('sound_btn').title = soundOn ? 'Âm thanh: BẬT (bấm để tắt)' : 'Âm thanh: TẮT (bấm để bật)';
-    }
-    renderSoundBtn();
-
-    $('sound_btn').onclick = () => {
-      soundOn = !soundOn;
-      renderSoundBtn();
-      try { localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); } catch (e) {}
-      if (soundOn) playBeep(active);
-    };
-
-    function playBeep(isActive) {
-      if (!soundOn) return;
-      try {
-        if (!audioCtx) {
-          const AC = window.AudioContext || window.webkitAudioContext;
-          if (!AC) return;
-          audioCtx = new AC();
-        }
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = isActive ? 660 : 440;
-        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.095);
-      } catch (e) {}
-    }
-
     function showCamToast(text) {
       if (!text) return;
       const el = $('cam_toast');
@@ -994,7 +907,6 @@
     function renderActive(on) {
       const next = Boolean(on);
       if (initializedActive && next !== active) {
-        playBeep(next);
         showCamToast(next ? 'Đã bật lại' : 'Đã tạm dừng');
       }
       initializedActive = true;

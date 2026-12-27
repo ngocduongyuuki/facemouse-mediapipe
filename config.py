@@ -142,6 +142,12 @@ CORNER_MARGIN_PX = 3         # [CHƯA XÁC NHẬN] con trỏ luôn cách 4 góc 
 MOUSE_SMOOTH_HZ = 120        # [CHƯA XÁC NHẬN] tần số luồng nội suy con trỏ nền EMA/Lerp (SetCursorPos)
 MOUSE_LERP_ALPHA = 0.35      # [CHƯA XÁC NHẬN] hệ số EMA/Lerp mỗi bước nội suy 120 Hz
 
+# ---- Tự động giảm tốc khi quay đầu chậm (Adaptive Pointer Acceleration) ----
+ADAPTIVE_ACCEL_ENABLED = True  # [CHƯA XÁC NHẬN] bật giảm tốc thích nghi khi quay đầu chậm
+ACCEL_SLOW_SPEED = 2.0         # [CHƯA XÁC NHẬN] độ/giây: <= mức này dùng hệ số ACCEL_MIN_FACTOR
+ACCEL_FAST_SPEED = 18.0        # [CHƯA XÁC NHẬN] độ/giây: >= mức này trả về tốc độ 1.0x bình thường
+ACCEL_MIN_FACTOR = 0.35        # [CHƯA XÁC NHẬN] hệ số làm chậm tối thiểu khi ngắm nút nhỏ (0.35x)
+
 # ---- Luồng video ----
 JPEG_QUALITY = 55            # [CHƯA XÁC NHẬN] hạ từ 70 -> 55 để luồng MJPEG nhẹ hơn, ít nghẽn trình duyệt
 
