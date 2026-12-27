@@ -34,7 +34,7 @@ DEFAULTS = {                 # [BC]
     "smoothing_factor": 0.55,
     "yaw_max": 18.0,
     "pitch_max": 14.0,
-    "dwell_time": 0.13,
+    "dwell_time": 0.10,
     "gaze_alpha": 0.0,
 }
 
@@ -48,10 +48,10 @@ TAU_MAR_FRACTION = 0.5       # [CHƯA XÁC NHẬN] báo cáo chưa nêu công th
 TAU_MAR_MIN_RISE = 0.05      # [CHƯA XÁC NHẬN] nếu mở miệng tăng MAR ít hơn mức này thì giữ ngưỡng cũ
 
 # ---- Cử chỉ (Bảng 3.1) ----
-WINK_OTHER_MARGIN = 0.02     # [BC] mắt kia phải > tau + margin (nới nhẹ để tránh nheo mắt kia làm trượt wink)
+WINK_OTHER_MARGIN = 0.005    # [BC] mắt kia phải > tau + margin (nới nhẹ để tránh nheo mắt kia làm trượt wink)
 WINK_MAX_S = 0.75            # [BC] nháy hợp lệ dwell_time - 0.75 s (nới rộng khi nháy thật)
-WINK_DIFF_MIN = 0.04         # [CHƯA XÁC NHẬN] chênh lệch tối thiểu (other_ear - ear_wink) phân biệt nháy 1 mắt với chớp 2 mắt
-WINK_HOLD_OTHER_TOL = 0.02   # [CHƯA XÁC NHẬN] khi đang nháy, cho phép mắt kia nheo nhẹ xuống tới tau - 0.02 nếu vẫn rõ chênh lệch
+WINK_DIFF_MIN = 0.025        # [CHƯA XÁC NHẬN] chênh lệch tối thiểu (other_ear - ear_wink) phân biệt nháy 1 mắt với chớp 2 mắt
+WINK_HOLD_OTHER_TOL = 0.04   # [CHƯA XÁC NHẬN] khi đang nháy, cho phép mắt kia nheo nhẹ xuống tới tau - 0.04 nếu vẫn rõ chênh lệch
 WINK_RELEASE_HYST = 0.01     # [CHƯA XÁC NHẬN] độ trễ nhả mí tránh cắt đứt nhịp nháy khi EAR dao động sát tau
 DOUBLE_GAP_S = 0.50          # [BC] hai lần nháy trái cách nhau <= 0.50 s (xem README về cách đo)
 SCROLL_HOLD_S = 0.30         # [BC] mở miệng > 0.30 s mới cuộn
