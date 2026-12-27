@@ -1,4 +1,6 @@
-"""Luồng thị giác máy tính: camera -> tiền xử lý -> MediaPipe -> đặc trưng -> lọc -> cử chỉ -> chuột -> khung hình JPEG."""
+"""Luồng thị giác máy tính trung tâm của hệ thống FaceMouse.
+Thực thi pipeline thời gian thực: webcam -> CLAHE -> MediaPipe FaceMesh (478 điểm) -> ước lượng góc đầu 50 điểm
+-> lọc 1€ / MotionGate / Adaptive Pointer Acceleration -> máy trạng thái cử chỉ -> nội suy chuột 120 Hz & MJPEG."""
 import csv
 import math
 import os
@@ -19,6 +21,7 @@ class Mouse:
     """Bọc PyAutoGUI + luồng nội suy EMA/Lerp 120 Hz (SetCursorPos trên Windows) để con trỏ trượt êm."""
 
     def __init__(self, dry_run=False):
+        """Khởi tạo bộ điều khiển chuột; nếu dry_run=False sẽ mở luồng nội suy nền 120 Hz qua SetCursorPos/PyAutoGUI."""
         self.dry_run = dry_run
         self.log = []
         self.size = (1920, 1080)
@@ -75,11 +78,13 @@ class Mouse:
         return (cur[0] + alpha * dx, cur[1] + alpha * dy)
 
     def _smooth_loop(self):
+        """Luồng daemon nội suy vị trí con trỏ ở tần số MOUSE_SMOOTH_HZ (mặc định 120 Hz) để chuột trượt mượt."""
         dt = 1.0 / max(int(getattr(config, "MOUSE_SMOOTH_HZ", 120)), 30)
         alpha = float(getattr(config, "MOUSE_LERP_ALPHA", 0.35))
         while not self._stop_ev.is_set():
             t0 = time.perf_counter()
             pos = None
+            # --- [Bước 1] Nội suy EMA/Lerp bước kế tiếp ---
             with self._lock:
                 target = self._target
                 if target is not None and not self._failsafe_hit:
@@ -88,6 +93,7 @@ class Mouse:
                     cand = self.off_corner((int(round(nxt[0])), int(round(nxt[1]))), self.size)
                     if cand != self._last_pos:
                         pos = cand
+            # --- [Bước 2] Kiểm tra FAILSAFE & gọi SetCursorPos ---
             if pos is not None and self._pg is not None:
                 if config.FAILSAFE and pos not in self._pg.FAILSAFE_POINTS:
                     try:
@@ -114,6 +120,7 @@ class Mouse:
                 self._stop_ev.wait(dt - elapsed)
 
     def move(self, x, y):
+        """Đặt tọa độ đích mới (x, y) cho con trỏ; tự tránh 4 góc màn hình và bỏ qua nếu trùng đích cũ."""
         raw = (int(round(x)), int(round(y)))
         tpos = self.off_corner(raw, self.size)
         if tpos != raw:
@@ -150,10 +157,12 @@ class Mouse:
             self._failsafe_hit = False
 
     def stop(self):
+        """Dừng hẳn luồng nội suy chuột nền và xóa trạng thái chuyển động."""
         self._stop_ev.set()
         self.reset_motion()
 
     def do(self, ev):
+        """Thực thi sự kiện chuột ('left_click', 'right_click', 'double_click', 'scroll:±N') hoặc ghi log khi dry-run."""
         if self._pg:
             if ev == "left_click":
                 self._pg.click(button="left")
@@ -175,7 +184,10 @@ class Mouse:
 
 
 class VisionWorker(threading.Thread):
+    """Luồng nền chạy camera, suy luận MediaPipe, hiệu chỉnh 10 giây, lọc tín hiệu và điều khiển chuột."""
+
     def __init__(self, params=None, log_path=None, dry_run=False, head_model_path="config"):
+        """Khởi tạo luồng thị giác với bộ tham số ban đầu, tùy chọn ghi log CSV, dry_run và tệp mô hình đầu 3D."""
         super().__init__(daemon=True)
         self._head_model_path = config.HEAD_MODEL_FILE if head_model_path == "config" else head_model_path
         self._head_model = self._load_head_model()
@@ -213,6 +225,7 @@ class VisionWorker(threading.Thread):
 
     # ---------- API cho Flask ----------
     def set_active(self, on):
+        """Bật hoặc tắt điều khiển chuột, đồng thời reset bộ lọc và máy trạng thái cử chỉ."""
         with self.lock:
             self.active = bool(on)
             self.engine.reset()
@@ -222,21 +235,25 @@ class VisionWorker(threading.Thread):
             self.st["pause_progress"] = 0.0
 
     def set_params(self, d):
+        """Cập nhật an toàn các tham số hợp lệ trong config.DEFAULTS từ giao diện web."""
         with self.lock:
             for k, v in d.items():
                 if k in config.DEFAULTS:
                     self.params[k] = float(v)
 
     def get_params(self):
+        """Trả về bản sao dict toàn bộ tham số đang chạy hiện tại."""
         with self.lock:
             return dict(self.params)
 
     def _eye_thresholds(self, p):
+        """Tách ngưỡng chung ear_threshold thành cặp (tau_l, tau_r) theo tỷ lệ độ mở riêng từng mắt."""
         tau = float(p["ear_threshold"])
         rl, rr = self._ear_ratio_live or self._ear_ratio
         return (float(np.clip(tau * rl, 0.08, 0.40)), float(np.clip(tau * rr, 0.08, 0.40)))
 
     def start_calibration(self):
+        """Khởi động quy trình hiệu chỉnh 10 giây (tạm tắt điều khiển chuột trong lúc lấy mẫu)."""
         with self.lock:
             self._calib = {"t0": time.perf_counter(), "neutral": [], "gaze0": [], "mar0": [], "pose_px": [],
                            "ear": [], "ear_l": [], "ear_r": [], "ear_close": [],
@@ -245,6 +262,7 @@ class VisionWorker(threading.Thread):
             self.active = False
 
     def get_status(self):
+        """Trả về snapshot trạng thái hệ thống (cho API /api/status) gồm chỉ số đo, cử chỉ và tiến độ hiệu chỉnh."""
         with self.lock:
             s = dict(self.st)
             s["active"] = self.active
@@ -256,19 +274,23 @@ class VisionWorker(threading.Thread):
         return s
 
     def stream_enter(self):
+        """Tăng bộ đếm client đang xem luồng MJPEG (chỉ vẽ/nén JPEG khi > 0 để tiết kiệm CPU)."""
         with self.lock:
             self._stream_clients += 1
 
     def stream_exit(self):
+        """Giảm bộ đếm client đang xem luồng MJPEG khi trình duyệt ngắt kết nối."""
         with self.lock:
             self._stream_clients = max(0, self._stream_clients - 1)
 
     def wait_jpeg(self, last_id, timeout=1.0):
+        """Chờ khung hình JPEG mới có id khác last_id (tối đa timeout giây). Đầu ra: (frame_id, jpeg_bytes)."""
         with self.cond:
             self.cond.wait_for(lambda: self._frame_id != last_id, timeout)
             return self._frame_id, self._jpeg
 
     def stop(self):
+        """Phát tín hiệu dừng cho luồng thị giác và luồng nội suy chuột."""
         self._stop_ev.set()
         self.mouse.stop()
 
@@ -288,12 +310,14 @@ class VisionWorker(threading.Thread):
             self._ear_ratio_live = (float(np.clip(ol / m, 0.6, 1.4)), float(np.clip(orr / m, 0.6, 1.4)))
 
     def _reset_filters(self):
+        """Khởi tạo lại các bộ lọc Savitzky-Golay (EAR, MAR, gaze) và toàn bộ bộ lọc tư thế đầu."""
         self.sm = {k: LastSavgol() for k in ("ear_l", "ear_r", "mar")}
         self.sm["gx"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
         self.sm["gy"] = LastSavgol(config.SAVGOL_GAZE_WINDOW, config.SAVGOL_GAZE_POLY)
         self._reset_pose_filters()
 
     def _reset_pose_filters(self):
+        """Khởi tạo lại 1€ (trên góc độ), SoftDeadzone2D, MotionGate và trạng thái Adaptive Pointer Acceleration."""
         # 1€ trên góc đầu (độ). Savitzky-Golay (5, bậc 2) điểm cuối trước đây gần như không giảm nhiễu
         # (hệ số khuếch đại nhiễu 0.89) nên đã bỏ cho yaw/pitch.
         self.oe_yaw = OneEuro(beta=config.POSE_ONE_EURO_BETA, dcutoff=config.POSE_ONE_EURO_DCUTOFF)
@@ -352,6 +376,7 @@ class VisionWorker(threading.Thread):
 
     # ---------- mô hình đầu 3D cá nhân ----------
     def _load_head_model(self):
+        """Đọc mô hình đầu 3D cá nhân (50x3) từ head_model.npy nếu hợp lệ; trả về None nếu chưa có."""
         if config.HEAD_POSE_METHOD != "rigid" or not self._head_model_path:
             return None
         try:
@@ -363,6 +388,7 @@ class VisionWorker(threading.Thread):
         return None
 
     def _save_head_model(self, m):
+        """Lưu mô hình đầu 3D cá nhân (mảng 50x3) xuống tệp .npy để tái sử dụng ở các lần chạy sau."""
         if not self._head_model_path:
             return
         try:
@@ -388,6 +414,7 @@ class VisionWorker(threading.Thread):
         return geometry.head_pose(px, w, h)
 
     def _open_cam(self):
+        """Mở webcam (ưu tiên backend mặc định CAP_MSMF trên Windows, fallback CAP_DSHOW) ở 640x480, buffer=1."""
         cap = cv2.VideoCapture(config.CAMERA_INDEX)
         if not cap.isOpened() and os.name == "nt":
             cap.release()
@@ -401,6 +428,7 @@ class VisionWorker(threading.Thread):
         return cap
 
     def _calib_info(self):
+        """Trả về dict tiến trình hiệu chỉnh 10s hiện tại (running, step, text, left, msg) để hiển thị trên web."""
         c = self._calib
         if c is None:
             return {"running": False, "step": 0, "text": "", "left": 0.0, "msg": self._calib_msg}
@@ -418,6 +446,7 @@ class VisionWorker(threading.Thread):
         return {"running": True, "step": step, "text": text, "left": max(0.0, total - e), "msg": ""}
 
     def _calib_feed(self, now, yaw, pitch, ear_l, ear_r, mar, gx=0.0, gy=0.0, px=None):
+        """Thu thập mẫu theo từng giai đoạn của hiệu chỉnh 10s và tự gọi _calib_finish() khi hết giờ."""
         c = self._calib
         e = now - c["t0"]
         n, eo, ec = config.CALIB_NEUTRAL_S, config.CALIB_EAR_OPEN_S, config.CALIB_EAR_CLOSE_S
@@ -442,10 +471,12 @@ class VisionWorker(threading.Thread):
             self._calib_finish()
 
     def _calib_finish(self):
+        """Tổng hợp dữ liệu hiệu chỉnh 10s: dựng mô hình 3D đầu, tính góc trung tính, tau_EAR riêng từng mắt và tau_MAR."""
         c, self._calib = self._calib, None
         if len(c["neutral"]) < 10 or len(c["ear"]) < 5:
             self._calib_msg = "Hiệu chỉnh thất bại: không thấy khuôn mặt đủ lâu. Hãy thử lại."
             return
+        # --- [Bước 1] Dựng mô hình đầu 3D & góc trung tính ---
         yaw0, pitch0 = np.mean(c["neutral"], axis=0)
         model_note = ""
         if config.HEAD_POSE_METHOD == "rigid" and len(c.get("pose_px", [])) >= 10:
@@ -462,6 +493,7 @@ class VisionWorker(threading.Thread):
                     model_note = ", đã dựng lại mô hình đầu 3D"
         if len(c.get("gaze0", [])) >= 5:
             self._gaze_neutral = tuple(float(v) for v in np.mean(c["gaze0"], axis=0))
+        # --- [Bước 2] Tính ngưỡng EAR cân bằng riêng từng mắt ---
         ear_open = float(np.mean(c["ear"]))
         tau_base = config.TAU_EAR_FACTOR * ear_open
         tau_ear = tau_base
@@ -518,6 +550,7 @@ class VisionWorker(threading.Thread):
                 if abs(el0 - er0) >= 0.02:
                     tl, tr = self._eye_thresholds({"ear_threshold": tau_ear})
                     msg += " (riêng L=%.3f, R=%.3f)" % (tl, tr)
+        # --- [Bước 3] Tính ngưỡng MAR & cập nhật tham số ---
         upd = {"neutral_yaw": float(yaw0), "neutral_pitch": float(pitch0),
                "ear_threshold": tau_ear}
         if len(c["mar"]) >= 5 and len(c["mar0"]) >= 5:
@@ -532,6 +565,7 @@ class VisionWorker(threading.Thread):
 
     def _draw(self, frame, px, yaw=0.0, pitch=0.0, neutral_yaw=0.0, neutral_pitch=0.0,
               left_closed=False, right_closed=False, mouth_open=False):
+        """Vẽ lớp phủ trực quan lên khung video: viền 2 mắt, viền miệng (đổi màu theo ngưỡng) và mũi tên hướng đầu từ mũi."""
         li, ri = geometry.user_eye_indices()
         for eye_idx, is_closed in ((li, left_closed), (ri, right_closed)):
             pts = np.array([[int(px[i, 0]), int(px[i, 1])] for i in eye_idx], dtype=np.int32)
@@ -557,6 +591,7 @@ class VisionWorker(threading.Thread):
         cv2.circle(frame, nose, 5, (0, 0, 0), 1)
 
     def _publish(self, frame):
+        """Nén JPEG (chất lượng JPEG_QUALITY) và thông báo cho các client đang xem MJPEG."""
         if self._stream_clients <= 0:
             return
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, config.JPEG_QUALITY])
@@ -567,6 +602,7 @@ class VisionWorker(threading.Thread):
                 self.cond.notify_all()
 
     def _handle_no_face(self):
+        """Xử lý khung hình mất dấu mặt: hủy cử chỉ ngay, và reset bộ lọc/chuột nếu mất liên tiếp >= 5 khung."""
         self.engine.reset()
         self.st["face"] = False
         self.st["gesture"] = "no_face"
@@ -580,12 +616,14 @@ class VisionWorker(threading.Thread):
         return None
 
     def _process(self, frame, res, now):
-        """Trả về (ear_l, ear_r, mar, gesture, events)."""
+        """Xử lý trọn vẹn 1 khung hình từ kết quả MediaPipe đến di chuyển chuột/sự kiện cử chỉ.
+        Đầu vào: frame BGR, kết quả res từ FaceMesh, mốc thời gian now (s). Đầu ra: (ear_l, ear_r, mar, status, events) hoặc None."""
         h, w = frame.shape[:2]
         self._frame_wh = (w, h)
         lms = res.multi_face_landmarks
         if not lms or len(lms[0].landmark) < 478:
             return self._handle_no_face()
+        # --- [Bước 1] Trích xuất đặc trưng EAR, MAR, gaze ---
         px = np.array([[p.x * w, p.y * h, p.z * w] for p in lms[0].landmark])
         li, ri = geometry.user_eye_indices()
         ear_l = self.sm["ear_l"].push(geometry.ear(px, li))
@@ -596,6 +634,7 @@ class VisionWorker(threading.Thread):
         ew = (ear_l, ear_r) if config.USER_LEFT_IS_MP_RIGHT else (ear_r, ear_l)
         gx_raw, gy_raw = geometry.gaze(px, ear_weights=ew)
         gx_s, gy_s = self.sm["gx"].push(gx_raw), self.sm["gy"].push(gy_raw)
+        # --- [Bước 2] Ước lượng tư thế đầu & lọc 1€ + vận tốc góc ---
         pose = self._estimate_pose(px, w, h)
         if pose is None:
             return self._handle_no_face()
@@ -613,6 +652,7 @@ class VisionWorker(threading.Thread):
         self._pose_prev = (now, yaw, pitch)
         self.st.update(face=True, ear_l=ear_l, ear_r=ear_r, mar=mar, yaw=yaw, pitch=pitch)
         events, status = [], "idle"
+        # --- [Bước 3] Điều phối trạng thái (hiệu chỉnh / hoạt động / tạm dừng) ---
         with self.lock:
             p = dict(self.params)
             tau_l, tau_r = self._eye_thresholds(p)
@@ -628,6 +668,7 @@ class VisionWorker(threading.Thread):
                 if freeze:
                     self.mouse.hold()
                 else:
+                    # --- [Bước 4] Chuỗi lọc con trỏ: MotionGate/Leash -> Adaptive Accel -> ánh xạ màn hình ---
                     gx = float(np.clip(gx_s - self._gaze_neutral[0], -1.0, 1.0))
                     gy = float(np.clip(gy_s - self._gaze_neutral[1], -1.0, 1.0))
                     if self._last_c is None:
@@ -683,6 +724,7 @@ class VisionWorker(threading.Thread):
                     status = "idle"
                 else:
                     status = "paused"
+        # --- [Bước 5] Thực thi sự kiện cử chỉ & cập nhật lớp phủ/trạng thái ---
         if self._stream_clients > 0:
             self._draw(
                 frame, px, yaw=yaw, pitch=pitch,
@@ -703,6 +745,8 @@ class VisionWorker(threading.Thread):
         return ear_l, ear_r, mar, status, events
 
     def run(self):
+        """Vòng lặp chính của luồng thị giác: mở camera, tiền xử lý CLAHE, suy luận MediaPipe, ghi log và xuất MJPEG."""
+        # --- [Bước 1] Khởi tạo MediaPipe FaceMesh, CLAHE & file log CSV ---
         try:
             import mediapipe as mp
             face_mesh = mp.solutions.face_mesh.FaceMesh(**config.FACE_MESH)
@@ -731,6 +775,7 @@ class VisionWorker(threading.Thread):
                 cap.release()
                 cap = None
                 continue
+            # --- [Bước 2] Tiền xử lý ảnh (lật gương + CLAHE kênh L) & suy luận ---
             t_frame = time.perf_counter()
             frame = cv2.flip(frame, 1)  # [BC] lật gương
             proc = frame
@@ -741,6 +786,7 @@ class VisionWorker(threading.Thread):
             t0 = time.perf_counter()
             res = face_mesh.process(rgb)
             infer_ms = (time.perf_counter() - t0) * 1000.0
+            # --- [Bước 3] Xử lý khung hình, cập nhật FPS/E2E & đẩy MJPEG ---
             now = time.perf_counter()
             out = self._process(frame, res, now)
             done = time.perf_counter()

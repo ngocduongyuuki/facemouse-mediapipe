@@ -1,4 +1,6 @@
-"""Máy chủ Flask cục bộ (Bảng 2.2) và điểm khởi chạy. Chạy: python app.py"""
+"""Máy chủ web cục bộ Flask và điểm khởi chạy của hệ thống FaceMouse (Bảng 2.2).
+Cung cấp giao diện điều khiển HTML, luồng video MJPEG và các REST API cấu hình, hiệu chỉnh,
+quản lý hồ sơ người dùng. Chạy trực tiếp bằng: python app.py"""
 import argparse
 import threading
 import webbrowser
@@ -11,15 +13,19 @@ from vision import VisionWorker
 
 
 def create_app(worker, db_path=config.DB_FILE):
+    """Khởi tạo ứng dụng Flask và gắn các route điều khiển/truyền video với luồng VisionWorker.
+    Đầu vào: worker (VisionWorker), db_path (đường dẫn SQLite). Đầu ra: đối tượng Flask app."""
     db.init(db_path)
     app = Flask(__name__)
 
     @app.route("/")
     def index():
+        """Phục vụ trang giao diện điều khiển chính (templates/index.html)."""
         return render_template("index.html")
 
     @app.route("/video_feed")
     def video_feed():
+        """Phát luồng video MJPEG trực tiếp từ camera kèm lớp phủ điểm mốc."""
         def gen():
             last = -1
             worker.stream_enter()
@@ -34,20 +40,24 @@ def create_app(worker, db_path=config.DB_FILE):
 
     @app.route("/api/status")
     def status():
+        """Trả về JSON trạng thái thời gian thực (FPS, EAR/MAR, góc đầu, cử chỉ, tham số, hiệu chỉnh)."""
         return jsonify(worker.get_status())
 
     @app.route("/api/toggle", methods=["POST"])
     def toggle():
+        """Bật hoặc tắt trạng thái điều khiển chuột dựa trên trường JSON {'active': bool}."""
         worker.set_active(bool((request.get_json(silent=True) or {}).get("active")))
         return jsonify(ok=True, active=worker.active)
 
     @app.route("/api/calibrate", methods=["POST"])
     def calibrate():
+        """Khởi động quy trình hiệu chỉnh nhanh 10 giây (góc trung tính, ngưỡng mắt/miệng, mô hình 3D)."""
         worker.start_calibration()
         return jsonify(ok=True)
 
     @app.route("/api/config", methods=["POST"])
     def set_config():
+        """Cập nhật trực tiếp các tham số đang chạy từ thanh trượt giao diện hoặc khi nạp hồ sơ."""
         d = request.get_json(silent=True) or {}
         m = {"sensitivity": "sensitivity", "smoothing": "smoothing_factor",
              "ear_th": "ear_threshold", "mar_th": "mar_threshold"}
@@ -58,6 +68,7 @@ def create_app(worker, db_path=config.DB_FILE):
 
     @app.route("/api/profiles", methods=["GET", "POST"])
     def profiles():
+        """GET: trả danh sách hồ sơ từ SQLite. POST: lưu tham số hiện tại theo {'name': ...}."""
         if request.method == "GET":
             return jsonify(db.list_profiles(db_path))
         name = ((request.get_json(silent=True) or {}).get("name") or "").strip()
@@ -68,6 +79,7 @@ def create_app(worker, db_path=config.DB_FILE):
 
     @app.route("/api/profiles/delete", methods=["POST", "DELETE"])
     def delete_profile():
+        """Xóa hồ sơ theo tên (POST JSON hoặc DELETE query); chặn xóa hồ sơ mặc định 'default'."""
         d = request.get_json(silent=True) or {}
         name = (d.get("name") or request.args.get("name") or "").strip()
         if not name:
@@ -82,6 +94,8 @@ def create_app(worker, db_path=config.DB_FILE):
 
 
 def main():
+    """Điểm khởi chạy chương trình: đọc tham số CLI, bật DPI-aware, chạy VisionWorker và Flask."""
+    # --- [Bước 1] Phân tích tham số dòng lệnh & bật DPI-aware Windows ---
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", help="ghi nhật ký CSV từng khung hình (fps, infer_ms, EAR, MAR, cử chỉ)")
     ap.add_argument("--no-browser", action="store_true")
@@ -92,6 +106,7 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
         pass
+    # --- [Bước 2] Khởi tạo CSDL, luồng thị giác & mở máy chủ Flask ---
     db.init()
     worker = VisionWorker(params=db.get_profile("default"), log_path=a.log, dry_run=a.dry_run)  # FR5: nạp hồ sơ "default"
     worker.start()

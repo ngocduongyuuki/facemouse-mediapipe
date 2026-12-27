@@ -1,19 +1,25 @@
-"""Máy trạng thái hữu hạn nhận diện cử chỉ (mục 3.3.3, Bảng 3.1). Thuần logic, không phụ thuộc camera.
+"""Máy trạng thái hữu hạn (FSM) nhận diện cử chỉ khuôn mặt cho FaceMouse (mục 3.3.3, Bảng 3.1).
+Xử lý thuần logic từ đặc trưng EAR, MAR và pitch chuẩn hóa để phát hiện click trái/phải/đúp,
+cuộn trang bằng miệng + gật/ngẩng đầu và cử chỉ ghép tạm dừng/tiếp tục không cần dùng tay.
 
 Sự kiện trả về: 'left_click', 'right_click', 'double_click', 'pause', 'scroll:+N' (lên) / 'scroll:-N' (xuống).
 
 Cách đo nháy đúp (xem README): lần nháy trái thứ hai phải BẮT ĐẦU trong vòng DOUBLE_GAP_S kể từ lúc lần thứ nhất kết thúc.
 Click trái đơn được thực hiện khi hết thời gian chờ này (độ trễ cảm nhận của click trái = thời gian giữ + DOUBLE_GAP_S),
-trừ khi tắt nháy đúp (config.DOUBLE_CLICK_ENABLED = False).
+trừ khi tắt nháy đúp (config.DOUBLE_CLICK_ENABLED = False) hoặc bật click tức thì (config.LEFT_CLICK_INSTANT = True).
 """
 import config
 
 
 class GestureEngine:
+    """Bộ máy trạng thái nhận diện cử chỉ từ chuỗi (t, ear_l, ear_r, mar, pitch_n)."""
+
     def __init__(self):
+        """Khởi tạo bộ máy trạng thái cử chỉ và đưa toàn bộ bộ đếm về giá trị mặc định."""
         self.reset()
 
     def reset(self):
+        """Đặt lại toàn bộ trạng thái nháy mắt, cuộn trang, tạm dừng và tiến độ đếm ngược."""
         self.wink = {"L": None, "R": None}
         self.bad = {"L": False, "R": False}
         self.both_start = None
@@ -36,6 +42,7 @@ class GestureEngine:
         self.combo_lock = False
 
     def _abort(self, side, events):
+        """Hủy nhịp nháy mắt đang dở của mắt 'side' ('L'/'R'); nếu đang chờ nháy thứ 2 thì vẫn giữ click trái đầu."""
         self.wink[side] = None
         self.bad[side] = False
         if side == "L" and self.pending_t is not None and self.second_started:
@@ -44,7 +51,10 @@ class GestureEngine:
             self.second_started = False
 
     def update(self, t, ear_l, ear_r, mar, pitch_n, p):
-        """p cần: ear_threshold, mar_threshold, dwell_time. Trả về (events, status, freeze)."""
+        """Cập nhật máy trạng thái khi hệ thống đang hoạt động.
+        Đầu vào: thời gian t (s), ear_l, ear_r, mar, pitch_n (chuẩn hóa) và dict tham số p.
+        Đầu ra: (events, status, freeze)."""
+        # --- [Bước 1] Bảo vệ mất dấu landmark & kiểm tra click trái chờ ---
         tau = p["ear_threshold"]
         tau_l = p.get("ear_threshold_l", tau)
         tau_r = p.get("ear_threshold_r", tau)
@@ -68,6 +78,7 @@ class GestureEngine:
             events.append("left_click")
             self.pending_t = None
 
+        # --- [Bước 2] Phát hiện nhắm 2 mắt (chớp tự nhiên / dự phòng pause mắt) ---
         both_closed = closed["L"] and closed["R"]
         if both_closed:
             for s in ("L", "R"):
@@ -102,6 +113,7 @@ class GestureEngine:
                 self.both_start = None
                 self.pause_sent = False
                 self.last_event_free = t
+            # --- [Bước 3] Máy trạng thái nháy từng mắt (trái / phải / nháy đúp) ---
             for s in ("L", "R"):
                 o = other_side[s]
                 diff = rel[o] - rel[s]
@@ -145,6 +157,7 @@ class GestureEngine:
                         else:
                             self._left_release(valid, t, events, t - dur)
 
+        # --- [Bước 4] Xử lý há miệng: cuộn trang hoặc tạm dừng kiểu cũ ---
         if mar > tau_m and not both_closed:
             if self.mouth_start is None:
                 self.mouth_start = t
@@ -190,6 +203,7 @@ class GestureEngine:
             self.has_scrolled_in_mouth_open = False
             self.pause_progress = 0.0
 
+        # --- [Bước 5] Cử chỉ ghép tạm dừng (nhắm 2 mắt trước rồi há miệng) ---
         if config.PAUSE_COMBO_ENABLED:
             if self._combo_step(t, ear_l, ear_r, mar, p):
                 events.append("pause")
@@ -198,6 +212,7 @@ class GestureEngine:
                 status = "pause_hold"
             self.pause_progress = max(self.pause_progress, self._combo_progress(t))
 
+        # --- [Bước 6] Tính cờ đóng băng con trỏ (cursor freeze) ---
         pre_wink = (config.PRE_WINK_FREEZE_MARGIN > 0.0
                     and (rel["L"] < config.PRE_WINK_FREEZE_MARGIN or rel["R"] < config.PRE_WINK_FREEZE_MARGIN))
         freeze = (closed["L"] or closed["R"] or pre_wink or mar > tau_m
@@ -239,12 +254,13 @@ class GestureEngine:
         return False
 
     def _combo_progress(self, t):
+        """Tính tiến độ [0.0..1.0] của cử chỉ ghép tạm dừng/tiếp tục để hiển thị thanh tiến độ trên web."""
         if self.combo_start is None or self.combo_lock:
             return 0.0
         return min(1.0, max(0.0, (t - self.combo_start) / config.COMBO_HOLD_S))
 
     def update_paused(self, t, ear_l, ear_r, mar, pitch_n, p):
-        """Chế độ tạm dừng: chỉ lắng nghe cử chỉ để tiếp tục."""
+        """Cập nhật ở chế độ tạm dừng: chỉ lắng nghe cử chỉ bật lại không dùng tay. Đầu ra: True nếu resume."""
         if config.PAUSE_COMBO_ENABLED and self._combo_step(t, ear_l, ear_r, mar, p):
             self.pause_progress = 0.0
             return True
@@ -281,6 +297,7 @@ class GestureEngine:
         return False
 
     def _left_release(self, valid, t, events, start=None):
+        """Xử lý thời điểm mở mắt sau khi nháy trái: phát 'left_click' ngay hoặc gộp thành 'double_click'."""
         if not config.DOUBLE_CLICK_ENABLED:
             if valid:
                 events.append("left_click")

@@ -1,4 +1,6 @@
-"""Hình học khuôn mặt: EAR, MAR, tư thế đầu (PnP), hướng nhìn, ánh xạ ra màn hình.
+"""Mô-đun hình học khuôn mặt của hệ thống FaceMouse.
+Trích xuất đặc trưng EAR/MAR, ước lượng tư thế đầu 3D (PnP 6 điểm & 50 điểm xương cứng),
+tính vector hướng nhìn mống mắt và ánh xạ sang tọa độ pixel trên màn hình.
 
 Quy ước đầu ra (đã kiểm bằng ảnh tổng hợp trong tests/test_logic.py):
   yaw   > 0: mũi dịch sang PHẢI trên ảnh đã lật gương (con trỏ đi sang phải)
@@ -35,32 +37,36 @@ IRIS_IDX = list(range(468, 478))
 
 
 def user_eye_indices():
-    """Trả về (chỉ số mắt trái người dùng, chỉ số mắt phải người dùng)."""
+    """Trả về cặp danh sách chỉ số (mắt trái người dùng, mắt phải người dùng) theo cờ lật gương."""
     if config.USER_LEFT_IS_MP_RIGHT:
         return EYE_MP_RIGHT, EYE_MP_LEFT
     return EYE_MP_LEFT, EYE_MP_RIGHT
 
 
 def ear(px, idx):
-    """Công thức (2.2)."""
+    """Tính tỷ số khung mắt EAR (Eye Aspect Ratio) theo Công thức (2.2) để phát hiện nhắm/nháy mắt.
+    Đầu vào: px (mảng tọa độ 478x3 pixel), idx (6 chỉ số viền mắt). Đầu ra: float EAR."""
     a = px[idx, :2]
     return float((np.linalg.norm(a[1] - a[5]) + np.linalg.norm(a[2] - a[4]))
                  / (2.0 * np.linalg.norm(a[0] - a[3]) + 1e-9))
 
 
 def mar(px):
-    """Công thức (2.3)."""
+    """Tính tỷ số khung miệng MAR (Mouth Aspect Ratio) theo Công thức (2.3) để phát hiện há miệng.
+    Đầu vào: px (mảng tọa độ 478x3 pixel). Đầu ra: float MAR."""
     m = px[MOUTH, :2]
     return float((np.linalg.norm(m[1] - m[7]) + np.linalg.norm(m[2] - m[6]) + np.linalg.norm(m[3] - m[5]))
                  / (3.0 * np.linalg.norm(m[0] - m[4]) + 1e-9))
 
 
 def _wrap(a):
+    """Chuẩn hóa góc Euler (độ) về dải [-180, 180) để tránh nhảy biên ±360°."""
     return (a + 180.0) % 360.0 - 180.0
 
 
 def head_pose(px, w, h):
-    """Trả về (yaw, pitch) theo độ, hoặc None nếu PnP thất bại. Dùng solvePnP + Rodrigues như báo cáo."""
+    """Ước lượng tư thế đầu bằng PnP 6 điểm (solvePnP ITERATIVE + Rodrigues + RQDecomp3x3).
+    Đầu vào: px (478x3), kích thước khung (w, h). Đầu ra: (yaw, pitch) theo độ hoặc None."""
     img = np.ascontiguousarray(px[PNP_IDX, :2], dtype=np.float64)
     f = float(w)
     cam = np.array([[f, 0, w / 2.0], [0, f, h / 2.0], [0, 0, 1.0]])
@@ -99,10 +105,12 @@ def build_head_model(frames, w=None, h=None):
     Trả về mảng (len(RIGID_IDX), 3) gốc tại đầu mũi, hoặc None nếu dữ liệu không hợp lệ."""
     w = config.FRAME_W if w is None else w
     h = config.FRAME_H if h is None else h
+    # --- [Bước 1] Chiếu ngược 50 điểm xương cứng & lấy trung vị ---
     pts = np.array([_backproject(np.asarray(f, dtype=np.float64)[RIGID_IDX], w, h) for f in frames])
     if pts.ndim != 3 or len(pts) == 0:
         return None
     model = np.median(pts, axis=0)
+    # --- [Bước 2] Đặt gốc tại đầu mũi & kiểm tra suy biến ---
     model = model - model[_NOSE_K]
     spread = np.ptp(model[:, :2], axis=0)
     distinct = len(np.unique(np.round(model[:, :2], 1), axis=0))
@@ -113,8 +121,8 @@ def build_head_model(frames, w=None, h=None):
 
 
 def head_pose_rigid(px, w, h, model):
-    """(yaw, pitch) theo độ, cùng quy ước dấu với head_pose(); None nếu PnP thất bại.
-    Dùng SOLVEPNP_SQPNP (nghiệm toàn cục, không cần đoán đầu) trên RIGID_IDX."""
+    """Ước lượng tư thế đầu ổn định bằng SOLVEPNP_SQPNP trên 50 điểm xương cứng RIGID_IDX.
+    Đầu vào: px (478x3), (w, h), model 3D cá nhân. Đầu ra: (yaw, pitch) theo độ (nhân RIGID_POSE_SCALE) hoặc None."""
     if model is None:
         return None
     img = np.ascontiguousarray(px[RIGID_IDX, :2], dtype=np.float64)
@@ -136,6 +144,7 @@ def gaze(px, ear_weights=None):
     gộp trung bình có trọng số theo bình phương độ mở mắt (ưu tiên mắt mở rõ hơn).
     ear_weights: tùy chọn (w_mp_right, w_mp_left) tương ứng với GAZE_EYES[0] (468) và GAZE_EYES[1] (473).
     gx > 0: nhìn sang phải trên ảnh đã lật gương; gy > 0: nhìn xuống."""
+    # --- [Bước 1] Chuẩn hóa lệch tâm mống mắt từng mắt ---
     xs, ys, ws = [], [], []
     for k, (a, b, top, bot, iris) in enumerate(GAZE_EYES):
         pa, pb = px[a, :2], px[b, :2]
@@ -153,6 +162,7 @@ def gaze(px, ear_weights=None):
         xs.append(nx)
         ys.append(ny)
         ws.append(op * op)
+    # --- [Bước 2] Gộp trung bình có trọng số theo độ mở mắt ---
     w_sum = sum(ws) + 1e-12
     gx = sum(x * w for x, w in zip(xs, ws)) / w_sum
     gy = sum(y * w for y, w in zip(ys, ws)) / w_sum
@@ -170,7 +180,8 @@ def _safe_denom(v):
 
 
 def head_vec(yaw, pitch, p):
-    """H_x, H_y chuẩn hóa quanh góc trung tính (mục 3.3.2)."""
+    """Chuẩn hóa góc đầu (yaw, pitch) về vector H = (H_x, H_y) quanh góc trung tính (mục 3.3.2).
+    Đầu vào: yaw, pitch (độ) và dict tham số p. Đầu ra: (hx, hy)."""
     return (
         (yaw - p["neutral_yaw"]) / _safe_denom(p["yaw_max"]),
         (pitch - p["neutral_pitch"]) / _safe_denom(p["pitch_max"]),
@@ -178,7 +189,8 @@ def head_vec(yaw, pitch, p):
 
 
 def cursor_vec(hx, hy, gx, gy, alpha):
-    """C = (1 - alpha) * H + alpha * G (công thức 2.1)."""
+    """Trộn vector hướng đầu H và hướng mắt G theo công thức C = (1 - alpha)*H + alpha*G (công thức 2.1).
+    Mặc định alpha = 0.0 (thuần Head Pose). Đầu ra: (cx, cy)."""
     return ((1 - alpha) * hx + alpha * gx, (1 - alpha) * hy + alpha * gy)
 
 
@@ -188,7 +200,8 @@ def _shape_axis(v, gamma):
 
 
 def map_to_screen(cx, cy, s, w_scr, h_scr):
-    """Công thức X_scr, Y_scr ở mục 3.3.2 kết hợp đường cong chính xác CURSOR_GAMMA."""
+    """Ánh xạ vector con trỏ chuẩn hóa (cx, cy) sang tọa độ pixel màn hình (mục 3.3.2).
+    Đầu vào: (cx, cy), độ nhạy s, kích thước màn hình (w_scr, h_scr). Đầu ra: (x, y) đã kẹp biên."""
     gamma = getattr(config, "CURSOR_GAMMA", 1.0)
     if gamma != 1.0:
         cx = _shape_axis(cx, gamma)

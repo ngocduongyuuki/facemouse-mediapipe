@@ -1,4 +1,6 @@
-"""Hằng số và giá trị mặc định của hệ thống.
+"""Trung tâm cấu hình của hệ thống FaceMouse (điều khiển chuột bằng cử chỉ khuôn mặt).
+Chứa toàn bộ tham số camera, MediaPipe, bộ lọc khử rung, ngưỡng cử chỉ, tăng tốc thích nghi
+và cấu hình máy chủ Flask để dễ giải thích và tinh chỉnh khi thực nghiệm/vấn đáp.
 
 Nhãn nguồn của từng tham số:
   [BC]  = có trong báo cáo.
@@ -127,12 +129,14 @@ ONE_EURO_DCUTOFF = 0.5       # [CHƯA XÁC NHẬN] (hệ cũ)
 
 
 def one_euro_mincutoff(smoothing_factor):
-    """[CHƯA XÁC NHẬN] Quy đổi thanh trượt 'làm mượt' (0..1, Bảng 3.2) sang mincutoff (Hz)."""
+    """Quy đổi thanh trượt 'làm mượt' (smoothing_factor ∈ [0, 1]) sang tần số cắt mincutoff (Hz).
+    Công thức: 0.15 + 1.0 * (1 - smoothing_factor). Đầu ra: mincutoff dùng cho hệ cũ (1€ trên pixel). [CHƯA XÁC NHẬN]"""
     return 0.15 + 1.0 * (1.0 - float(smoothing_factor))
 
 
 def pose_mincutoff(smoothing_factor):
-    """[ĐO 26/12] Thanh trượt 'làm mượt' -> mincutoff (Hz) của bộ lọc 1€ trên góc đầu (mặc định 0.55 -> 0.30 Hz)."""
+    """Quy đổi thanh trượt 'làm mượt' (smoothing_factor ∈ [0, 1]) sang tần số cắt mincutoff (Hz) cho góc đầu.
+    Công thức: 0.10 + 0.45 * (1 - smoothing_factor) (mặc định 0.55 -> 0.30 Hz). [ĐO 26/12]"""
     return 0.10 + 0.45 * (1.0 - float(smoothing_factor))
 
 
