@@ -1,3 +1,4 @@
+
 # Kết quả thực nghiệm (RESULTS.md)
 
 > Mọi con số dưới đây được đo trực tiếp trên máy thật (`USB2.0 HD UVC WebCam`, Windows 11, màn hình `1920x1200` scale `125%`, Python 3.12.13, `mediapipe==0.10.21`). Các ô chưa đo do cần người dùng thực hiện cử chỉ trực tiếp trước webcam được **để trống**.

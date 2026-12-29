@@ -68,6 +68,20 @@
       color: var(--text);
       letter-spacing: -0.2px;
     }
+    .hdr-title {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 280px;
+    }
+    .hdr-sub {
+      margin: 4px 0 0 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: #64748b;
+      line-height: 1.4;
+      overflow-wrap: break-word;
+    }
     .badge {
       display: inline-flex;
       align-items: center;
@@ -687,7 +701,10 @@
 <body>
   <div class="shell">
     <header>
-      <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
+      <div class="hdr-title">
+        <h1>Điều khiển chuột bằng cử chỉ khuôn mặt</h1>
+        <p class="hdr-sub">Nhóm 7: Dương Thị Như Ngọc (24110038) · Huỳnh Trương Tuyết Như (24110041) · Nguyễn Thị Thuý Vân (24110065)</p>
+      </div>
       <span class="badge"><span id="hdr_dot" class="dot"></span><span id="hdr_txt">Đang tạm dừng</span></span>
     </header>
 
